@@ -13,7 +13,7 @@ from engine import contracts, knowledge, llm, reconcile_10_contracts, telemetry
 from engine.contracts import REFERENCE_AS_OF
 from pipeline import flows, upstream
 from pipeline.registry import INPUTS
-from service.lng_dss import _resolve_as_of, app, build_payload
+from service.lng_dss import _constraints, _resolve_as_of, app, build_payload
 
 ROOT = Path(__file__).resolve().parents[1]
 DB_PATH = ROOT / "data" / "lng_pit_fundamentals.db"
@@ -328,6 +328,24 @@ def test_payload_carries_all_inputs_and_observations(payload):
             assert item["status"] in {"ACCESS_CONSTRAINT", "PIT_MISSING"}
     assert payload["risk"]["status"] == "OBSERVED"
     assert payload["risk"]["sessions"] > 0
+
+
+def test_constraints_respect_pit_cutoff(conn):
+    future = "2099-01-01T00:00:00Z"
+    constraint_id = store.record_constraint(
+        conn,
+        input_id="INP-01",
+        source_url="https://example.invalid/future-constraint",
+        error_code="FUTURE_FIXTURE",
+        detail="must not leak into an earlier PIT view",
+        attempted_at=future,
+    )
+    try:
+        assert all(row["constraint_id"] != constraint_id for row in _constraints(conn, REFERENCE_AS_OF))
+        assert any(row["constraint_id"] == constraint_id for row in _constraints(conn, future))
+    finally:
+        with conn:
+            conn.execute("DELETE FROM access_constraints WHERE constraint_id = ?", (constraint_id,))
 
 
 def test_payload_observation_lanes_respect_pit_cutoff(payload):
@@ -853,7 +871,14 @@ def test_zero_stub_lint():
         ROOT / "web" / "lng_dss" / "index.html",
         ROOT / "deploy" / "cloudflare_worker.js",
         ROOT / "migrations" / "0008_init_pit_tables.sql",
+        ROOT / "migrations" / "migrate.py",
+        ROOT / "scripts" / "run_scheduled_refresh.py",
+        ROOT / "scripts" / "verify_lng_dss_ui.py",
+        ROOT / "deploy" / "systemd" / "lng_dss.service",
+        ROOT / "deploy" / "systemd" / "lng_dss_refresh.service",
+        ROOT / "deploy" / "systemd" / "lng_dss_refresh.timer",
         ROOT / "tests" / "test_lng_dss.py",
+        ROOT / "tests" / "test_scheduled_refresh.py",
     ]
     banned = [
         re.compile(r"\b" + "TO" + "DO" + r"\b"),

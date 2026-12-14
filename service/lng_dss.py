@@ -250,13 +250,18 @@ def _inputs(conn: Any, as_of: str) -> list[dict[str, Any]]:
 
 
 def _constraints(conn: Any, as_of: str | None = None) -> list[dict[str, Any]]:
-    return [
-        dict(r)
-        for r in conn.execute(
+    if as_of is None:
+        rows = conn.execute(
             "SELECT constraint_id, input_id, source_url, attempted_at, error_code, detail"
             " FROM access_constraints ORDER BY attempted_at DESC LIMIT 40"
         ).fetchall()
-    ]
+    else:
+        rows = conn.execute(
+            "SELECT constraint_id, input_id, source_url, attempted_at, error_code, detail"
+            " FROM access_constraints WHERE attempted_at <= ? ORDER BY attempted_at DESC LIMIT 40",
+            (as_of,),
+        ).fetchall()
+    return [dict(r) for r in rows]
 
 
 def _revision_timeline(conn: Any, as_of: str) -> list[dict[str, Any]]:

@@ -62,6 +62,27 @@ def test_migration_runner_applies_and_checks_audit_fix(tmp_path):
     subprocess.run([sys.executable, str(runner), "--db", str(db), "--check"], check=True, capture_output=True, text=True)
 
 
+def test_migration_runner_checks_dss_schema_without_legacy_tables(tmp_path):
+    from db import store
+
+    db = tmp_path / "lng_dss.db"
+    connection = store.connect(db)
+    try:
+        store.migrate(connection)
+    finally:
+        connection.close()
+    runner = Path(__file__).resolve().parent.parent / "migrations" / "migrate.py"
+    result = subprocess.run(
+        [sys.executable, str(runner), "--db", str(db), "--check"],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "Migration scope: lng_dss (1 file(s))" in result.stdout
+    assert "Migrations OK (1 verified, integrity=ok)" in result.stdout
+
+
 def test_http_client_retries_transient_status_and_preserves_provenance():
     client = FakeClient([
         httpx.Response(503, content=b"retry", headers={"content-type": "text/plain"}),
