@@ -62,11 +62,17 @@ missing = [c for c in contracts if c.get("fundamental_price") is None]
 assert len(priced) >= 14, f"only {len(priced)} priced rows"
 assert all(c.get("missing_inputs") for c in missing), "missing row without a reason"
 assert all((c.get("lineage") or {}).get("model_basis") for c in priced), "priced row without a basis"
+priced_roots = {c.get("contract_root") for c in priced}
 print(
     f"PAYLOAD_PASS run_id={p['run_id']} as_of={p['as_of_utc']} "
     f"rows={len(contracts)} roots={len(roots)} priced={len(priced)} "
     f"pit_missing={len(missing)} modules={len(p['modules'])} "
     f"inputs={len(p['inputs'])} telemetry={p['telemetry']['items_total']}"
+)
+print(
+    f"SECTION9_GATE2 roots_priced={len(priced_roots)}/10 "
+    f"status={'PASS' if len(priced_roots) == 10 else 'PARTIAL'} "
+    f"pit_missing_roots={','.join(sorted(roots - priced_roots))}"
 )
 PY
 }
