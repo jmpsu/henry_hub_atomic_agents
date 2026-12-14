@@ -77,7 +77,7 @@ cd /root/henry_hub_atomic_agents
 
 The headless verifier must print `RESULT PASS` with `failed=0`. It checks all
 eight visualization modules, all five tooltip archetypes, the provenance drawer,
-refresh, and the public API.
+the published PIT payload, and browser console/exception cleanliness.
 
 Minimum public API gate:
 
