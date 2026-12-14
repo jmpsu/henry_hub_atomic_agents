@@ -1,0 +1,23 @@
+# Primary-source runtime and test dependencies.
+# Vendor price-proxy packages are prohibited.
+fastapi==0.162.4
+uvicorn==0.54.0
+httpx==0.28.1
+pydantic==2.14.3
+pydantic-settings==2.16.2
+python-dotenv==1.2.4
+PyYAML==6.0.3
+jsonschema==4.26.0
+tenacity==9.2.1
+orjson==3.13.0
+websockets==17.4
+numpy==2.5.4
+requests==2.34.2
+rich==15.0.0
+xlrd==2.0.2
+beautifulsoup4==4.14.3
+nltk==3.10.4
+chromadb==1.5.9
+llama-index>=0.10.0
+llama-index-core>=0.10.0
+pytest==9.2.0

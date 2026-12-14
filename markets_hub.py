@@ -3,12 +3,13 @@
 Isolation from the privileged hub (command_hub.py on :8090):
 - separate process and port; it has no /execute, /ingest, /experiments or /kb/ingest and imports none of that code;
 - the database is opened read-only (mode=ro) for every request and never written;
-- the only model calls are local Ollama: an embedding for knowledge search (rate-limited, cached) and the grounded chat (/api/chat), which is read-only, limited to the
+- the only model calls are Cloudflare Workers AI: an embedding for knowledge search (rate-limited, cached) and the grounded chat (/api/chat), which is read-only, limited to the
   dashboard's point-in-time cutoff, rate-limited, and appends each turn to a SEPARATE local audit file (runtime/chat_log.db), never to the market database;
 - every static asset (libraries, basemap, fonts) is served from web/ in this repository, nothing from a third-party CDN.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import re
@@ -154,7 +155,7 @@ def knowledge_node(node_id: str, as_of: str | None = Query(None, max_length=40))
 
 @app.get("/api/agents/activity")
 def agents_activity(limit: int = Query(20, ge=1, le=100)):
-    """Read-only view of the research agents: runs, message bus, local model calls and finding verdicts."""
+    """Read-only view of the research agents: runs, message bus, Cloudflare Workers AI calls and finding verdicts."""
     conn = _ro()
     try:
         return kb_ingest.agent_activity(conn, limit)
@@ -241,7 +242,7 @@ def _chat_events(req: ChatReq):
     def gen():
         try:
             for ev, pl in chat_service.respond(req.message, cutoff, lambda product=None: _state(product, "seasonal", req.as_of), kb, lit, kb_ingest.embed,
-                                               chat_service.ollama_stream if model_on else None, ctx):
+                                               chat_service.cloudflare_stream if model_on else None, ctx):
                 yield ev, pl
         finally:
             kb.close()
@@ -279,7 +280,7 @@ class SearchReq(BaseModel):
 
 @app.post("/api/knowledge-search")
 async def knowledge_search(req: SearchReq):
-    """Semantic search restricted to nodes with available_epoch <= as_of. Embedding runs on local Ollama."""
+    """Semantic search restricted to nodes with available_epoch <= as_of. Embedding runs on Cloudflare Workers AI."""
     cutoff = _cutoff(req.as_of)
     q = " ".join(req.query.split())
     vec = _SEARCH_CACHE.get(q)
@@ -291,12 +292,9 @@ async def knowledge_search(req: SearchReq):
             raise HTTPException(status_code=429, detail="search rate limit reached; try again in a minute")
         _SEARCH_TIMES.append(now)
         try:
-            async with httpx.AsyncClient() as client:
-                r = await client.post(kb_ingest.OLLAMA_EMB_URL, json={"model": kb_ingest.EMBED_MODEL, "prompt": q}, timeout=20.0)
-                r.raise_for_status()
-                vec = r.json()["embedding"]
+            vec = await asyncio.to_thread(kb_ingest.embed, q)
         except Exception:  # noqa: BLE001
-            raise HTTPException(status_code=503, detail="local embedding model unavailable")
+            raise HTTPException(status_code=503, detail="Cloudflare Workers AI embedding unavailable")
         _SEARCH_CACHE[q] = vec
         if len(_SEARCH_CACHE) > 256:
             _SEARCH_CACHE.popitem(last=False)

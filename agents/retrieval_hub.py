@@ -43,8 +43,8 @@ except Exception:
 """LlamaIndex Multi-Engine Retrieval Hub (QUANT_HUB_SPEC section 2).
 
 Ingests news articles, scientific journals and reports (text from URLs, files or in-memory strings) into a
-LlamaIndex KnowledgeGraphIndex (entity triples via Ollama qwen2.5-coder:32b by default) and a VectorStoreIndex
-(Ollama nomic-embed-text by default), and exposes a unified retrieval interface with six query-engine
+LlamaIndex KnowledgeGraphIndex (entity triples via Cloudflare Workers AI DeepSeek by default) and a VectorStoreIndex
+(Cloudflare BGE embeddings by default), and exposes a unified retrieval interface with six query-engine
 modalities through the factory `get_query_engine(engine_type, **kwargs)`:
 
   1. "kg_vector"        (default) — KnowledgeGraphIndex.as_retriever(retriever_mode="embedding"):
@@ -72,7 +72,8 @@ from llama_index.core import KnowledgeGraphIndex, VectorStoreIndex
 from llama_index.core.base.base_retriever import BaseRetriever
 from llama_index.core.base.embeddings.base import BaseEmbedding
 from llama_index.core.indices.knowledge_graph.retrievers import KnowledgeGraphRAGRetriever
-from llama_index.core.llms.mock import MockLLM
+from llama_index.core.llms import ChatMessage, ChatResponse, CompletionResponse, LLMMetadata
+from llama_index.core.llms.custom import CustomLLM
 from llama_index.core.postprocessor import LLMRerank
 from llama_index.core.query_engine.knowledge_graph_query_engine import KnowledgeGraphQueryEngine
 from llama_index.core.graph_stores.simple import SimpleGraphStore
@@ -82,15 +83,13 @@ from llama_index.core.storage.docstore.simple_docstore import SimpleDocumentStor
 from llama_index.core.storage.index_store.simple_index_store import SimpleIndexStore
 from llama_index.core.storage.storage_context import StorageContext
 from llama_index.core.vector_stores.simple import SimpleVectorStore
-from llama_index.embeddings.ollama import OllamaEmbedding
-from llama_index.llms.ollama import Ollama
 
 from agents.llm import KG_CTX, KG_MODEL, KG_TOKENS
+from engine import cloudflare_ai
 
-OLLAMA = os.environ.get("HH_OLLAMA_URL", "http://127.0.0.1:11434")
 REASONING_MODEL = KG_MODEL
-EMBED_MODEL = os.environ.get("HH_EMBED_MODEL", "nomic-embed-text")
-RERANK_MODEL = os.environ.get("HH_RERANK_MODEL", KG_MODEL)
+EMBED_MODEL = cloudflare_ai.EMBED_MODEL
+RERANK_MODEL = KG_MODEL
 RERANK_BATCH_SIZE = int(os.environ.get("HH_RERANK_BATCH_SIZE", "10"))
 COMBO_KG_MODES = ("embedding", "hybrid")
 
@@ -137,61 +136,56 @@ class LocalGraphStore(SimpleGraphStore):
         return [(subj, rel, obj) for subj, rels in self._data.graph_dict.items() for rel, obj in rels]
 
 
-class _HashingEmbedding(BaseEmbedding):
-    """Deterministic local embedding fallback when the Ollama embedding model is unavailable."""
-
-    def _vec(self, text: str):
-        import hashlib
-        import numpy as np
-        out = np.zeros(8, dtype=np.float32)
-        for w in text.lower().split():
-            h = int.from_bytes(hashlib.sha256(w.encode()).digest()[:4], "little")
-            out[h % 8] += 1.0
-        n = np.linalg.norm(out)
-        return (out / n if n > 0 else out).tolist()
-
+class WorkersAIEmbedding(BaseEmbedding):
     def _get_query_embedding(self, query: str):
-        return self._vec(query)
+        return cloudflare_ai.embed(query)
 
     def _get_text_embedding(self, text: str):
-        return self._vec(text)
+        return cloudflare_ai.embed(text)
+
+    async def _aget_query_embedding(self, query: str):
+        return self._get_query_embedding(query)
+
+    async def _aget_text_embedding(self, text: str):
+        return self._get_text_embedding(text)
+
+
+class WorkersAILLM(CustomLLM):
+    model: str = KG_MODEL
+    context_window: int = KG_CTX
+    num_output: int = KG_TOKENS
+
+    @property
+    def metadata(self) -> LLMMetadata:
+        return LLMMetadata(context_window=self.context_window, num_output=self.num_output, model_name=self.model, is_chat_model=True)
+
+    def complete(self, prompt: str, formatted: bool = False, **kwargs) -> CompletionResponse:
+        data = cloudflare_ai.chat([{"role": "user", "content": prompt}], max_tokens=self.num_output, timeout=300.0)
+        return CompletionResponse(text=str(data["choices"][0]["message"].get("content") or ""))
+
+    def chat(self, messages: list[ChatMessage], **kwargs) -> ChatResponse:
+        payload = [{"role": message.role.value, "content": message.content or ""} for message in messages]
+        data = cloudflare_ai.chat(payload, max_tokens=self.num_output, timeout=300.0)
+        content = str(data["choices"][0]["message"].get("content") or "")
+        return ChatResponse(message=ChatMessage(role="assistant", content=content))
+
+    def stream_complete(self, prompt: str, formatted: bool = False, **kwargs):
+        yield self.complete(prompt, formatted=formatted, **kwargs)
+
+    def stream_chat(self, messages: list[ChatMessage], **kwargs):
+        yield self.chat(messages, **kwargs)
 
 
 def _default_llm():
-    try:
-        return Ollama(model=KG_MODEL, base_url=OLLAMA, temperature=0, context_window=KG_CTX, request_timeout=300.0,
-                      additional_kwargs={"num_predict": KG_TOKENS, "num_ctx": KG_CTX}, thinking=False)
-    except Exception:  # noqa: BLE001
-        return MockLLM(max_tokens=32)
+    return WorkersAILLM()
 
 
 def _default_embedder():
-    try:
-        return OllamaEmbedding(model_name=EMBED_MODEL, base_url=OLLAMA)
-    except Exception:  # noqa: BLE001
-        return _HashingEmbedding(embed_dim=8)
+    return WorkersAIEmbedding()
 
 
 def _default_reranker():
-    try:
-        llm = Ollama(model=RERANK_MODEL, base_url=OLLAMA, temperature=0, context_window=KG_CTX, request_timeout=300.0,
-                     additional_kwargs={"num_predict": KG_TOKENS, "num_ctx": KG_CTX}, thinking=False)
-    except Exception:  # noqa: BLE001
-        llm = MockLLM(max_tokens=32)
-    return LLMRerank(llm=llm, choice_batch_size=RERANK_BATCH_SIZE, top_n=64)
-
-
-def _default_triplet_fn(text: str) -> list:
-    """Deterministic triplet extractor for when the LLM is unavailable (structured fallback)."""
-    import re
-    t = (text or "").strip()
-    out = []
-    for m in re.finditer(r"([A-Z][a-z0-9 ]{3,30})[:\-]?\s*(?:quoted|located|held|released|with|sells|buys|relates to)\s+([a-zA-Z0-9 ,'\-]{4,40})", t):
-        out.append((m.group(1), m.group(2).strip(" .,'"), ""))
-    if not out:
-        for m in re.finditer(r"([A-Z][a-z0-9 ]{3,30})\s+(?:in|at|on|for)\s+([A-Za-z]{3,20}(?: [A-Za-z]{3,20})+)", t):
-            out.append((m.group(1), "located", m.group(2)))
-    return out[:10]
+    return LLMRerank(llm=WorkersAILLM(), choice_batch_size=RERANK_BATCH_SIZE, top_n=64)
 
 
 class ComboRetriever(BaseRetriever):
@@ -234,7 +228,7 @@ class RetrievalHub:
         self.storage_context = _storage_context(str(self.storage_dir) if self.storage_dir else None)
         self.llm = llm or _default_llm()
         self.embed_model = embed_model or _default_embedder()
-        self._kg_triplet_extract_fn = kg_triplet_extract_fn or _default_triplet_fn
+        self._kg_triplet_extract_fn = kg_triplet_extract_fn
         self.combo_kg_mode = combo_kg_mode or os.environ.get("HH_COMBO_KG_MODE", COMBO_KG_MODES[0])
         if self.combo_kg_mode not in COMBO_KG_MODES:
             raise ValueError(f"unknown combo_kg_mode {self.combo_kg_mode!r}; choose from {list(COMBO_KG_MODES)}")

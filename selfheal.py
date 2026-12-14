@@ -6,7 +6,7 @@ import re
 import subprocess
 from html.parser import HTMLParser
 
-from agents.llm import CODER_CTX, CODER_MODEL, CODER_TOKENS
+from agents.llm import CODER_TOKENS
 
 
 class _Collect(HTMLParser):
@@ -136,19 +136,19 @@ def propose_repair(diag: dict, html: str, llm) -> dict:
     return {"selector": sel, "attempts": attempts}
 
 
-def ollama_llm(prompt: str, schema: dict, url="http://127.0.0.1:11434/api/generate", model=CODER_MODEL, timeout=300) -> dict:
-    """Default llm() for propose_repair. "think": False is required alongside the /no_think suffix; the coder context and
-    token budgets are explicit and the JSON schema is enforced by Ollama."""
-    import urllib.request
-    if not prompt.rstrip().endswith("/no_think"):
-        prompt = prompt.rstrip() + " /no_think"
-    payload = json.dumps({"model": model, "prompt": prompt, "format": schema, "stream": False, "think": False,
-                          "options": {"temperature": 0, "num_ctx": CODER_CTX, "num_predict": CODER_TOKENS}}).encode()
-    req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        text = json.loads(resp.read().decode()).get("response", "")
+def cloudflare_llm(prompt: str, schema: dict, timeout: int = 300) -> dict:
+    """Default llm() for propose_repair, schema-constrained on Cloudflare Workers AI."""
+    from engine import cloudflare_ai
+    payload = cloudflare_ai.chat(
+        [{"role": "user", "content": prompt}],
+        max_tokens=CODER_TOKENS,
+        temperature=0.0,
+        response_format={"type": "json_schema", "json_schema": {"name": "repair", "schema": schema}},
+        timeout=timeout,
+    )
+    text = ((payload.get("choices") or [{}])[0].get("message") or {}).get("content", "")
     if not text.strip():
-        raise RuntimeError("Ollama returned an empty response (is thinking disabled?)")
+        raise RuntimeError("Workers AI returned an empty repair response")
     return json.loads(text)
 
 

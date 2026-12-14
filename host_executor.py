@@ -22,12 +22,6 @@ ALLOWED_COMMANDS = {
         10,
         False,
     ),
-    "restart_ollama": (
-        "sudo systemctl restart ollama",
-        "Restart Ollama systemd service",
-        30,
-        False,
-    ),
     "restart_cloudflared": (
         "sudo systemctl restart cloudflared",
         "Restart Cloudflare Tunnel systemd service",

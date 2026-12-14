@@ -114,8 +114,8 @@ def test_engine_payload_carries_library_parameters(monkeypatch):
     db = str(Path(_scratch.mkdtemp()) / "t.db")
     init_db.migrate(db)
     c = sqlite3.connect(db)
-    ingest.record_observation(c, agent_id="Agent_HH_M1", target_timestamp="2026-11-17T00:00:00Z", available_timestamp="2026-11-17T09:00:00Z", value=3.0, source_id="yahoo_finance_nymex",
-                              unit="USD/MMBtu", series_id="NGZ26.NYM (2026-12)", quality_status="delayed_quote_unverified", published_timestamp="2026-11-17T08:00:00Z")
+    ingest.record_observation(c, agent_id="Agent_HH_M1", target_timestamp="2026-11-17T00:00:00Z", available_timestamp="2026-11-17T09:00:00Z", value=3.0, source_id="cme_reference",
+                              unit="USD/MMBtu", series_id="NGZ26.NYM (2026-12)", quality_status="requirement_benchmark", published_timestamp="2026-11-17T08:00:00Z")
     c.commit(); c.close()
     doc = {"available_timestamp": "2026-11-17T10:00:00Z", "generated_at": "2026-11-17T10:00:00Z", "context": [], "params": {
         "liquefaction_usd_mmbtu": {"value": 2.25, "unit": "USD/MMBtu", "source": "library", "quote": Q_L, "title": "Doc", "chunk_id": "c1"}}}

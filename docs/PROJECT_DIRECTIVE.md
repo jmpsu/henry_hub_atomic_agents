@@ -12,8 +12,8 @@ Before changing code:
 
 ## REQUIRED SYSTEM CAPABILITIES
 
-### 1. Ollama intelligence layer
-Ollama must operate as an integrated local intelligence service used by the agent system, not as an isolated demonstration or optional future feature.
+### 1. Cloudflare Workers AI intelligence layer
+Cloudflare Workers AI (`@cf/deepseek-ai/deepseek-v4.1-flash-1017` via the OpenAI-compatible `henry-hub-ai-gw` AI Gateway endpoint) must operate as an integrated remote intelligence service used by the agent system, not as an isolated demonstration or optional future feature.
 
 Inspect the actual installed models and existing configuration. Use the project's designated model where available. Do not assume a Llama model if the configured model is Qwen or another model.
 
@@ -26,7 +26,7 @@ Implement and test the appropriate integrations for:
 - Embedding generation and semantic retrieval where supported by the selected model.
 - Error diagnosis and bounded self-healing assistance.
 
-All model calls must have explicit configuration, timeouts, error handling, logging, and deterministic fallback behavior where necessary. Never report a model integration as operational merely because the Ollama daemon responds.
+All model calls must have explicit configuration, timeouts, error handling, logging, and deterministic fallback behavior where necessary. Never report a model integration as operational merely because the Cloudflare API accepts a request.
 
 ### 2. Graphical Vector Knowledge Library
 Implement the actual graphical, persistent, searchable knowledge library intended by this project. Do not substitute a conventional SQL query or a text-only report and call it complete.
@@ -39,7 +39,7 @@ It must support:
 - Relationships between documents, market concepts, data series, agents, findings, and derived features where required by the original specifications.
 - A graphical interface for exploring, searching, inspecting, and navigating the knowledge.
 - Persistent knowledge across runs, with updates, deduplication, and traceable source references.
-- Ollama integration for supported embedding and synthesis operations.
+- Cloudflare Workers AI integration for BGE embedding and DeepSeek synthesis operations.
 
 Inspect existing dependencies and architecture before choosing or introducing a vector database. Do not invent a technology choice or claim an integration exists without verifying it.
 
@@ -51,7 +51,7 @@ Preserve and enforce point-in-time correctness. Maintain the distinction between
 
 ### 5. End-to-end operation
 The intended pipeline must work as an integrated system:
-source acquisition -> extraction -> normalization -> validation -> point-in-time database -> knowledge ingestion and vector indexing -> semantic retrieval -> agent collaboration -> Ollama-assisted synthesis -> quantitative research -> backtesting -> persistent, traceable knowledge.
+source acquisition -> extraction -> normalization -> validation -> point-in-time database -> knowledge ingestion and vector indexing -> semantic retrieval -> agent collaboration -> Workers AI-assisted synthesis -> quantitative research -> backtesting -> persistent, traceable knowledge.
 
 ## EXECUTION RULES
 - Build the missing functionality. Do not spend the session merely writing plans, audits, documentation, or progress reports.
@@ -69,7 +69,7 @@ source acquisition -> extraction -> normalization -> validation -> point-in-time
 ## ACCEPTANCE REQUIREMENTS
 The project is complete only when:
 1. Every original requirement has a traceable implementation and passing verification, or a clearly evidenced external blocker.
-2. Ollama is demonstrated working through real agent workflows.
+2. Cloudflare Workers AI is demonstrated working through real agent workflows.
 3. The Graphical Vector Knowledge Library is demonstrated ingesting, persisting, retrieving, and graphically displaying actual project knowledge.
 4. Agents demonstrably share and retrieve persistent knowledge.
 5. The end-to-end pipeline executes against real project data.
@@ -87,7 +87,7 @@ The project is complete only when:
 
 The project is complete only when:
 1. Every original requirement has a traceable implementation and passing verification, or a clearly evidenced external blocker.
-2. Ollama is demonstrated working through real agent workflows.
+2. Cloudflare Workers AI is demonstrated working through real agent workflows.
 3. The Graphical Vector Knowledge Library demonstrably ingests, persists, retrieves, and graphically displays actual project knowledge.
 4. Agents demonstrably share and retrieve persistent knowledge.
 5. The end-to-end pipeline executes against real project data.

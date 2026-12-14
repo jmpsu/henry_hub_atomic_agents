@@ -21,7 +21,7 @@ Cloudflare Worker  quant-gateway  (worker.js, wrangler.toml)
 Cloudflare Access ─► Cloudflare Tunnel dell-secret-tunnel ─► 127.0.0.1:8090  quant_hub.service (command_hub.py)
                                                          └─► 127.0.0.1:8095  markets_hub (markets_hub.py, read-only, public)
                                                               markets.joeysvault.app, ngl.joeysvault.app
-local: Ollama 127.0.0.1:11434 (qwen3:4b, nomic-embed-text) · SQLite henry_hub_pit.db · ChromaDB chroma_pit_kb · raw/<sha256>
+remote: Cloudflare Workers AI @cf/deepseek-ai/deepseek-v4.1-flash-1017 and BGE embeddings · SQLite henry_hub_pit.db · ChromaDB chroma_pit_kb · raw/<sha256>
 timers: hh-collect-cpc.timer (user) daily 09:30 local -> collectors/run_all.py, then scripts/export_snapshot.py,
         then (ExecStopPost, also after a failed collector) scripts/run_agents.py -> hub /kb/ingest + /agents/run
 ```
@@ -54,7 +54,7 @@ text (pipeline notices, forecast discussions) with the source's publication time
 
 ## Architecture 2 — self-healing scrapers (Section 4)
 
-`selfheal.py`: structured diagnosis, LLM (qwen2.5-coder:32b via `ollama_llm`) selector proposal with a constrained, grounded retry
+`selfheal.py`: structured diagnosis, LLM (DeepSeek V4.1 Flash via `cloudflare_llm`) selector proposal with a constrained, grounded retry
 and a deterministic fallback, fixture validation. `selfheal_pipeline.py`: selector agents registered in
 `ingestion/selectors.json` (selector lists; a repair is prepended so old layouts keep working) -> diagnose -> propose ->
 validate on preserved fixtures and the failing page's value range -> isolated worktree branch `selfheal/<collector>/...` ->
@@ -66,7 +66,7 @@ detached worktree of exactly that commit, record `selfheal_runs`, report on the 
 
 `kb_ingest.py` builds knowledge objects from measured rows (weekly storage, weekly weather vs normal, monthly basin
 production, monthly prices with WTI ratio, RGGI auctions), source documents (pipeline notices, CPC discussions),
-experiments and `/execute` theses; embeds with nomic-embed-text; stores `kb_nodes`/`kb_edges` in SQLite and the Chroma
+experiments and `/execute` theses; embeds with Cloudflare BGE embeddings; stores `kb_nodes`/`kb_edges` in SQLite and the Chroma
 collection. Edge types: `previous_in_series`, `same_period` (co-occurrence, not causation), `builds_on`,
 `semantic_neighbor` (similarity, not causation), `part_of` (chunk -> source document), and the agent edges `evidence_for` and
 `evaluated_by`. Source documents longer than 2,700 characters are also chunked (`chunk_text`: paragraph boundaries, 1,800 characters,
@@ -74,17 +74,17 @@ overlap on hard splits) so their whole text is embedded; chunks carry the parent
 field of 5.4 and an out-of-sample, cost-inclusive backtest. Not yet sourced: FERC (blocks automated fetches), LNG terminal
 notices, NGL fractionation, cracker/refinery outages, Mont Belvieu purity products other than propane.
 
-## Research agents and the local Ollama layer (`agents/`, CLAUDE.md capabilities 1-3)
+## Research agents and the Cloudflare Workers AI layer (`agents/`, CLAUDE.md capabilities 1-3)
 
 `agents/llm.py` is the only path from agents to a model. Configuration is explicit and environment-overridable:
-`HH_OLLAMA_URL` (default `http://127.0.0.1:11434`), `HH_CODER_MODEL` (`qwen2.5-coder:32b`), `HH_REASONING_MODEL` (`qwen3:32b`),
-`HH_EMBED_MODEL` (`nomic-embed-text`), per-task context and token budgets (`HH_CODER_CTX` 16384 / `HH_CODER_TOKENS` 1024,
-`HH_REASONING_CTX` 32768 / `HH_REASONING_TOKENS` 2048, `HH_EMBED_CTX` 8192) and timeouts (300 s for coder/reasoning tasks,
-30 s for embeddings), `HH_LLM_RETRIES` (1, for
-connection errors and HTTP 5xx; timeouts are not retried). `status()` reports ok only when every configured model is installed - a
-responding daemon is not enough; when it fails every agent runs on its deterministic fallback. Generations are JSON-schema constrained
-(free-text fields carry `maxLength`), `think=false`, temperature 0; truncated output (`done_reason=length`) is an error. Every call -
-including each fallback - is logged in `llm_calls` (agent, task, model, prompt version, prompt sha256, latency, ok, error, fallback).
+`CLOUDFLARE_AI_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` from `/root/.cloudflare-ai.env`, `HH_CODER_MODEL`
+(`@cf/deepseek-ai/deepseek-v4.1-flash-1017`), the `henry-hub-ai-gw` AI Gateway OpenAI-compatible endpoint, BGE embeddings, per-task context
+and token budgets (`HH_CODER_CTX` at least 32768 / `HH_CODER_TOKENS` at least 4096, `HH_REASONING_CTX` at least 32768 /
+`HH_REASONING_TOKENS` at least 4096, `HH_EMBED_CTX` 8192) and timeouts (300 s for coder/reasoning tasks, 30 s for embeddings),
+`HH_LLM_RETRIES` (1, for connection errors and HTTP 5xx; timeouts are not retried). `status()` reports ok only when Cloudflare
+credentials and the model are configured; when it fails every agent runs on its deterministic fallback. Generations are JSON-schema
+constrained (free-text fields carry `maxLength`), temperature 0; a truncated response is an error. Every call - including each
+fallback - is logged in `llm_calls` (agent, task, model, prompt version, prompt sha256, latency, ok, error, fallback).
 `numbers_grounded()` rejects model text containing numbers that were not in the evidence (sign and rounding tolerant).
 
 `agents/memory.py` is the shared memory and bus: PIT semantic retrieval over the knowledge library (keyword fallback when embeddings are
@@ -96,12 +96,12 @@ text is never rewritten), and the `agent_messages` bus (each consumer reads a me
 
 | Agent | Deterministic part | Model part (fallback) | Publishes |
 |---|---|---|---|
-| diagnostics | latest failed `collector_runs` | qwen3:4b classifies the error (regex rules) | `incident` |
-| data_quality | stale series vs. their own cadence, revisions >= 10% of typical magnitude, duplicate vintages (all PIT) | qwen3:4b explains the cause, restricted to causes valid for the issue type (rules) | `data_quality`, owner event stream |
+| diagnostics | latest failed `collector_runs` | Workers AI classifies the error (regex rules) | `incident` |
+| data_quality | stale series vs. their own cadence, revisions >= 10% of typical magnitude, duplicate vintages (all PIT) | Workers AI explains the cause, restricted to causes valid for the issue type (rules) | `data_quality`, owner event stream |
 | repair | consumes `incident`; parser problems only | selector agents: `selfheal_pipeline.repair(dry_run=True)` on a captured page inside the project; parser collectors: structured change suggestion (manual-fix note). Never edits code, never opens or merges a PR | `repair_proposal` |
-| notice_analyst | the notice's own `Type:` label sets the event type; high severity needs outage/curtailment/force-majeure wording; location must appear in the notice | qwen3:4b severity/location/summary (keyword rules) | `pipeline_event` (high severity / force majeure) |
-| anomaly | z-scores on PIT series | qwen3:4b interpretation with cited ids (fact only) | `anomaly` |
-| synthesis | PIT observations (with plain-language readings), retrieval excluding rejected findings, catalogue of 8 measurable cross-domain relationships with the direction the observations imply | qwen3:4b picks one relationship, direction, horizon, rationale, contradictory evidence, confidence (fails closed) | `finding` |
+| notice_analyst | the notice's own `Type:` label sets the event type; high severity needs outage/curtailment/force-majeure wording; location must appear in the notice | Workers AI severity/location/summary (keyword rules) | `pipeline_event` (high severity / force majeure) |
+| anomaly | z-scores on PIT series | Workers AI interpretation with cited ids (fact only) | `anomaly` |
+| synthesis | PIT observations (with plain-language readings), retrieval excluding rejected findings, catalogue of 8 measurable cross-domain relationships with the direction the observations imply | Workers AI picks one relationship, direction, horizon, rationale, contradictory evidence, confidence (fails closed) | `finding` |
 
 Synthesis checks: cited knowledge ids and observation keys are schema enums of what was shown; at least one cited object must be source
 or data-derived (not only earlier hypotheses); direction must match the observations; numbers grounded; confidence capped by evidence and
@@ -121,7 +121,7 @@ model-call statistics and verdicts. CLI: `DB_PATH=... .venv/bin/python -m agents
 (slider over the last two years or an exact UTC timestamp), domain and edge-type filters, shapes per object kind, gold for valid/evaluated
 agent findings and their evidence links, PIT semantic search, and an inspector showing provenance, availability/publication timestamps,
 the finding verdict, the archived source payload's metadata (URL, HTTP status, retrieval time, size - never local paths), the agent
-extraction for pipeline notices, and every linked object. The page also shows recent agent runs, bus messages and Ollama call statistics.
+extraction for pipeline notices, and every linked object. The page also shows recent agent runs, bus messages and Workers AI call statistics.
 
 ## Architecture 4 — walk-forward backtesting (Section 6)
 
@@ -136,8 +136,8 @@ No model has met the promotion bar.
 ## Architecture 5 — zero-trust command and alerting (Section 7)
 
 Worker: constant-time bearer check, 4 KiB body limit, Access headers injected, bearer dropped, upstream status preserved.
-Hub `/execute`: `as_of` normalised to UTC, PIT SQL context filtered by query-implied agents, PIT vector retrieval, qwen2.5-coder:32b
-with strict JSON schema, `/no_think`, `num_ctx` 16384 and `num_predict` 1024; model SQL runs in a sandbox (temp view with the cutoff, SQLite
+Hub `/execute`: `as_of` normalised to UTC, PIT SQL context filtered by query-implied agents, PIT vector retrieval, DeepSeek V4.1 Flash
+with strict JSON schema, 32768-token context and 4096-token output; model SQL runs in a sandbox (temp view with the cutoff, SQLite
 authorizer, row cap, step limit) with deterministic fallback; scenario delta computed deterministically; a thesis that
 contradicts the delta's sign is withheld; private audit gist piped to `gh` on stdin; new vector node linked to its
 parents. Response carries all ten fields of 7.4 plus provenance labels. Owner alerts: `notify.py` opens one GitHub issue per incident (collector failure), closes it on recovery, and posts
@@ -163,8 +163,8 @@ on `main` is not available on this repository's GitHub plan.
 - `scripts/acceptance.py [--with-side-effects]` — runs every check, writes `requirements/status.json` and `STATUS.md`,
   and classifies every blocked check (`external_data`, `owner_action`, `platform_limit`; anything unexplained is reported
   as `unfinished_implementation`).
-- `.venv/bin/python -m pytest -q` — unit suite, including `tests/test_ollama_live.py`, which calls the real local Ollama models and FAILS
-  (does not skip) when a configured model is missing.
+- `.venv/bin/python -m pytest -q` — unit suite, including `tests/test_cloudflare_live.py`, which calls the real
+  `henry-hub-ai-gw` AI Gateway and FAILS (does not skip) when credentials or the model are unavailable.
 - `tests/e2e_worker.sh` — gateway end to end (creates one private gist).
 
 Verified end to end on 2026-11-14: self-heal PR #2 opened by the pipeline, tested on the merged result and merged; the

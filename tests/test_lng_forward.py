@@ -20,12 +20,12 @@ def pinned(monkeypatch):
 
 
 def hh(contract, month, value, **kw):
-    return {"contract": contract, "delivery_month": month, "value": value, "date": "2026-11-17", "series_id": f"NG.. ({month})", "source_id": "yahoo_finance_nymex",
-            "quality_status": "delayed_quote_unverified", "published_timestamp": "2026-11-17T08:00:00Z", "available_timestamp": "2026-11-17T09:00:00Z", "raw_payload_hash": "abc", **kw}
+    return {"contract": contract, "delivery_month": month, "value": value, "date": "2026-11-17", "series_id": f"NG.. ({month})", "source_id": "cme_reference",
+            "quality_status": "requirement_benchmark", "published_timestamp": "2026-11-17T08:00:00Z", "available_timestamp": "2026-11-17T09:00:00Z", "raw_payload_hash": "abc", **kw}
 
 
 def quote(value, published="2026-11-17T10:00:00Z", available="2026-11-17T10:05:00Z"):
-    return {"value": value, "published_timestamp": published, "available_timestamp": available, "series_id": "TTFZ26.NYM (2026-12)", "quality_status": "delayed_quote_unverified", "raw_payload_hash": "def"}
+    return {"value": value, "published_timestamp": published, "available_timestamp": available, "series_id": "TTFZ26.NYM (2026-12)", "quality_status": "requirement_benchmark", "raw_payload_hash": "def"}
 
 
 def test_fob_cost_matches_hand_computed_values_for_three_months():
@@ -84,7 +84,7 @@ def test_pit_a_quote_available_after_the_cutoff_is_not_used():
 
 def test_jkm_is_reported_pending_and_assumptions_are_labelled():
     out = lf.build([hh("M1", "2026-12", 3.125)], {}, None, CUT)
-    assert "pending a collector" in out["netback"]["jkm"] and "Nothing is estimated" in out["netback"]["jkm"]
+    assert "pending a collector" in out["netback"]["jkm"] and "nothing is estimated" in out["netback"]["jkm"]
     a = out["assumptions"]
     assert a["feedgas_factor"]["kind"] == "assumption" and a["liquefaction_fee"]["kind"] == "assumption" and a["mmbtu_per_mwh"]["kind"] == "physical"
     assert a["liquefaction_fee"]["value"] == 2.50 and a["feedgas_factor"]["value"] == 1.15

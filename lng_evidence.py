@@ -1,11 +1,11 @@
-"""LNG forward-price parameters sourced from the graphical vector knowledge library via local Ollama.
+"""LNG forward-price parameters sourced from the graphical vector knowledge library via Cloudflare Workers AI.
 
 The forward-price arithmetic stays deterministic (markets_engine.lng_forward_curve). This module only decides WHERE each
 parameter value comes from:
 
   1. Retrieve candidate sentences for the parameter from the literature library (literature_kb.best_quotes: embedding
-     search with nomic-embed-text, verbatim-verified sentences only, abstains below the similarity thresholds).
-   2. Ask the local coder model (agents.llm, qwen2.5-coder:32b) to read ONE verified sentence and return the number it states.
+     search with BGE embeddings, verbatim-verified sentences only, abstains below the similarity thresholds).
+   2. Ask the Workers AI coder model (agents.llm, DeepSeek V4.1 Flash) to read ONE verified sentence and return the number it states.
   3. Accept the number only if (a) the quote is still a verbatim substring of the stored chunk, (b) the number, or for a
      percentage the number x100, literally appears in that sentence, and (c) it lies inside the parameter's sanity band.
   4. Otherwise keep the labelled default assumption. A model output is never used without a quote that contains it.
@@ -13,7 +13,7 @@ parameter value comes from:
 It also retrieves knowledge-graph nodes (kb_nodes: pipeline notices, weather, storage, agent findings) relevant to US LNG
 feedgas. Those are context shown next to the curve; they never change a number.
 
-Run on the host where Ollama runs:  python lng_evidence.py   ->  writes runtime/lng_params.json
+Run with Cloudflare Workers AI credentials configured:  python lng_evidence.py   ->  writes runtime/lng_params.json
 """
 from __future__ import annotations
 
@@ -83,7 +83,7 @@ def extract_param(name: str, spec: dict, lit_conn, llm, embedder, as_of_epoch: i
                "reason": "no verified library sentence stated an acceptable value", "attempts": []}
     try:
         found = literature_kb.best_quotes(lit_conn, embedder, spec["query"], as_of_epoch, kinds=("paper", "news", "research"), top_n=3)
-    except Exception as e:  # noqa: BLE001  (library DB missing or Ollama embedder down -> keep the assumption)
+    except Exception as e:  # noqa: BLE001  (library DB missing or Cloudflare embedder down -> keep the assumption)
         return {**default, "reason": f"library/embedder unavailable: {type(e).__name__}"}
     if found["abstained"]:
         return {**default, "reason": "library abstained: no sentence cleared the similarity thresholds"}

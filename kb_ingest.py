@@ -29,12 +29,12 @@ import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-import httpx
 import numpy as np
 
 BASE_DIR = Path(__file__).resolve().parent
-OLLAMA_EMB_URL = os.environ.get("OLLAMA_EMB_URL", "http://127.0.0.1:11434/api/embeddings")
-EMBED_MODEL = "nomic-embed-text"
+from engine import cloudflare_ai
+
+EMBED_MODEL = cloudflare_ai.EMBED_MODEL
 EDGE_TYPES = ("previous_in_series", "same_period", "builds_on", "semantic_neighbor")   # derived here; part_of/evidence_for/evaluated_by are kept
 STORAGE = ["Agent_Storage_East", "Agent_Storage_Midwest", "Agent_Storage_Mountain", "Agent_Storage_Pacific",
            "Agent_Storage_SouthCentral_Salt", "Agent_Storage_SouthCentral_NonSalt"]
@@ -312,10 +312,8 @@ def declare_edges(conn) -> int:
     return n
 
 
-def embed(text: str, client: httpx.Client | None = None) -> list:
-    r = (client or httpx).post(OLLAMA_EMB_URL, json={"model": EMBED_MODEL, "prompt": text}, timeout=30.0)
-    r.raise_for_status()
-    return r.json()["embedding"]
+def embed(text: str) -> list:
+    return cloudflare_ai.embed(text)
 
 
 def _vec(blob) -> np.ndarray:

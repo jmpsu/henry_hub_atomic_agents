@@ -4,7 +4,7 @@ Pipeline for every prompt (all of it read-only and limited to the dashboard's po
   1 route      deterministic intent + entity extraction (terminals, hubs, metrics): no model involved.
   2 telemetry  live facts from the same state payload the page shows: collector status, last valid timestamp, raw payload hash, module outputs, alerts.
   3 retrieval  hybrid: dense vector search over the knowledge graph and the research library, plus 1-2 hop graph neighbours, all with available_at <= cutoff.
-  4 answer     a deterministic answer built only from the facts (always available) and, when the local model is up, a streamed model answer that must cite the
+  4 answer     a deterministic answer built only from the facts (always available) and, when Cloudflare Workers AI is configured, a streamed model answer that must cite the
                numbered facts. Every number the model writes must appear in the facts or the question; otherwise the model text is withheld and the deterministic
                answer is returned (R2.4: a missing feed is reported as pending, never guessed).
   5 audit      the prompt, node ids, chunk ids, fact ids, model and answer are appended to a local SQLite log (V6).
@@ -26,7 +26,7 @@ import kb_ingest
 import emi_alignment
 import knowledge_roles as kr
 import literature_kb as lk
-from agents.llm import CHAT_CTX, CHAT_MODEL, CHAT_TOKENS
+from agents.llm import CHAT_MODEL, CHAT_TOKENS
 
 BASE_DIR = Path(__file__).resolve().parent
 RUNTIME_DIR = Path(os.environ.get("QH_RUNTIME_DIR", BASE_DIR / "runtime"))
@@ -300,25 +300,21 @@ class AnswerExtractor:
         return out
 
 
-def ollama_stream(prompt: str, model: str = CHAT_MODEL, url: str = "http://127.0.0.1:11434", timeout: float = 300.0):
-    """Yield the answer text from the local model (Ollama /api/chat, streamed, schema-constrained). Raises on failure; the caller falls back to the deterministic answer."""
-    import httpx
-    body = {"model": model, "stream": True, "think": False, "keep_alive": -1, "format": ANSWER_SCHEMA, "options": {"temperature": 0, "num_predict": CHAT_TOKENS, "num_ctx": CHAT_CTX},
-            "messages": [{"role": "system", "content": SYSTEM + JSON_RULES}, {"role": "user", "content": prompt}]}
-    ex = AnswerExtractor()
-    with httpx.stream("POST", f"{url}/api/chat", json=body, timeout=timeout) as resp:
-        resp.raise_for_status()
-        for line in resp.iter_lines():
-            if not line:
-                continue
-            d = json.loads(line)
-            tok = (d.get("message") or {}).get("content")
-            if tok:
-                piece = ex.feed(tok)
-                if piece:
-                    yield piece
-            if d.get("done"):
-                break
+def cloudflare_stream(prompt: str, model: str = CHAT_MODEL, timeout: float = 300.0):
+    """Yield the schema-constrained answer from Cloudflare Workers AI."""
+    from engine import cloudflare_ai
+    payload = cloudflare_ai.chat(
+        [{"role": "system", "content": SYSTEM + JSON_RULES}, {"role": "user", "content": prompt}],
+        max_tokens=CHAT_TOKENS,
+        response_format={"type": "json_schema", "json_schema": {"name": "grounded_answer", "schema": ANSWER_SCHEMA}},
+        timeout=timeout,
+    )
+    content = ((payload.get("choices") or [{}])[0].get("message") or {}).get("content")
+    if not content:
+        raise RuntimeError("Workers AI returned no answer content")
+    piece = AnswerExtractor().feed(content)
+    if piece:
+        yield piece
 
 
 _META = re.compile(r"^\W*(we are given|let'?s|okay|hmm|first,|the user|i need to|we must|the question is|looking at)", re.I)
@@ -392,7 +388,7 @@ def respond(message: str, cutoff: str, state_fn, kb, lit, embedder, stream_fn=No
     yield "context", {"cited_nodes": ret["nodes"], "cited_documents": ret["documents"], "node_error": ret["node_error"]}
     text, verdict, model = "", "deterministic", None
     if stream_fn is not None:
-        model = f"{CHAT_MODEL} (local Ollama)"
+        model = f"{CHAT_MODEL} (Cloudflare Workers AI)"
         try:
             for tok in stream_fn(build_prompt(message, facts, ret)):
                 text += tok

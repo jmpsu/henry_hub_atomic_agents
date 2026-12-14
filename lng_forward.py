@@ -17,8 +17,7 @@ import lng_config as cfg
 PROVENANCE = "extracted_estimate"
 FORMULA = "FOB cost = FEEDGAS_FACTOR * Henry Hub futures + LIQUEFACTION_FEE"
 NETBACK_FORMULA = "Netback = TTF(EUR/MWh) * EURUSD / MMBTU_PER_MWH - SHIPPING - REGAS"
-JKM_NOTE = ("No free JKM futures source is reachable (checked 2026-11-17: Yahoo JKM=F returns no data, dated JKM contracts return 404), "
-            "so JKM netback is pending a collector. Nothing is estimated in its place.")
+JKM_NOTE = ("No free unauthenticated JKM futures endpoint is reachable; JKM netback is pending a collector and nothing is estimated in its place.")
 
 
 def fob_cost(hh_usd_mmbtu: float) -> float:
