@@ -183,6 +183,13 @@ class WorkersAILayer(unittest.TestCase):
             down = llm_mod.status()
         self.assertFalse(down["ok"]); self.assertIn("CLOUDFLARE_AI_TOKEN", down["missing"])
 
+    def test_unreadable_local_credential_file_is_ignored(self):
+        env = {"HH_CLOUDFLARE_AI_ENV": "/root/.cloudflare-ai.env", "CLOUDFLARE_AI_TOKEN": "", "CLOUDFLARE_API_TOKEN": ""}
+        with patch.dict(os.environ, env):
+            with patch.object(llm_mod.cloudflare_ai.Path, "read_text", side_effect=PermissionError("denied")):
+                down = llm_mod.status()
+        self.assertFalse(down["ok"]); self.assertIn("CLOUDFLARE_AI_TOKEN", down["missing"])
+
 
 class Bus(unittest.TestCase):
     def test_publish_consume_once_per_consumer(self):

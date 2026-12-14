@@ -25,10 +25,16 @@ ENV_FILE = "/root/.cloudflare-ai.env"
 
 def _file_values() -> dict[str, str]:
     path = Path(os.environ.get("HH_CLOUDFLARE_AI_ENV", ENV_FILE))
-    if not path.is_file():
+    try:
+        if not path.is_file():
+            return {}
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        # A host may expose the path without read permission (CI runners do).
+        # Environment credentials remain authoritative; an unreadable file is simply absent.
         return {}
     values: dict[str, str] = {}
-    for raw in path.read_text(encoding="utf-8").splitlines():
+    for raw in text.splitlines():
         line = raw.strip()
         if not line or line.startswith("#"):
             continue
@@ -42,17 +48,19 @@ def _file_values() -> dict[str, str]:
 
 
 def credentials() -> tuple[str, str]:
-    """Return ``(account_id, api_token)`` without exposing either value."""
-    values = _file_values()
-    account = os.environ.get("CLOUDFLARE_ACCOUNT_ID") or values.get("CLOUDFLARE_ACCOUNT_ID") or DEFAULT_ACCOUNT_ID
-    token = (
-        os.environ.get("CLOUDFLARE_AI_TOKEN")
-        or os.environ.get("CLOUDFLARE_API_TOKEN")
-        or values.get("CLOUDFLARE_AI_TOKEN")
-        or values.get("CLOUDFLARE_API_TOKEN")
-        or ""
-    )
-    return account, token
+    """Return ``(account_id, api_token)`` without exposing either value.
+
+    Environment variables are read first. The local credential file is consulted
+    only when one of them is absent, so a deployment configured entirely through
+    the process environment never touches the filesystem.
+    """
+    account = os.environ.get("CLOUDFLARE_ACCOUNT_ID")
+    token = os.environ.get("CLOUDFLARE_AI_TOKEN") or os.environ.get("CLOUDFLARE_API_TOKEN")
+    if not account or not token:
+        values = _file_values()
+        account = account or values.get("CLOUDFLARE_ACCOUNT_ID")
+        token = token or values.get("CLOUDFLARE_AI_TOKEN") or values.get("CLOUDFLARE_API_TOKEN")
+    return account or DEFAULT_ACCOUNT_ID, token or ""
 
 
 def base_url(account: str | None = None) -> str:
