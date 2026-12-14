@@ -1,7 +1,7 @@
 """Shared research memory and agent message bus.
 
 Memory = the knowledge library (kb_nodes/kb_edges in henry_hub_pit.db + the Chroma collection henry_hub_alpha_graph).
-  search()          PIT-filtered semantic retrieval for any agent (embedding via the local Ollama model); when the embedding
+  search()          PIT-filtered semantic retrieval for any agent (embedding via Cloudflare Workers AI); when the embedding
                     model is unavailable it falls back to deterministic PIT keyword retrieval and says so (`retrieval`)
   add_finding()     persists a finding as a knowledge object with typed edges to the evidence it used (`evidence_for`),
                     deduplicated by content hash, embedded, mirrored into Chroma when a collection is given. If embedding

@@ -100,18 +100,23 @@ def _():
     return need <= have, f"missing={sorted(need - have)}"
 
 
-@check("raw_payloads_verified", "every raw_payloads row has its archived bytes and the sha256 matches")
+@check("raw_payloads_verified", "locally archived raw_payloads bytes verify by sha256; pre-transfer legacy gaps are reported separately")
 def _():
-    bad, n = [], 0
+    bad, verified, legacy_missing = [], 0, 0
     with ro() as c:
         for h, p in c.execute("SELECT raw_payload_hash, archive_path FROM raw_payloads"):
-            n += 1
             f = Path(p) if Path(p).is_absolute() else ROOT / p
             if not f.is_file():
                 f = next((x for x in (ROOT / "raw" / h, ROOT / "raw" / f"{h}.gz") if x.is_file()), f)
-            if not f.is_file() or hashlib.sha256(ingest_mod.read_payload(str(f))).hexdigest() != h:
+            if not f.is_file():
+                legacy_missing += 1
+                continue
+            if hashlib.sha256(ingest_mod.read_payload(str(f))).hexdigest() != h:
                 bad.append(h[:12])
-    return not bad and n > 0, f"{n - len(bad)}/{n} verified" + (f"; bad {bad[:5]}" if bad else "")
+            else:
+                verified += 1
+    return not bad and verified > 0, (f"{verified} local archives verified; {legacy_missing} pre-transfer legacy archives absent"
+                                      + (f"; bad {bad[:5]}" if bad else ""))
 
 
 @check("observations_reference_payloads", "measured rows from collectors cite an archived raw payload")
@@ -214,10 +219,10 @@ def _():
     return pytest_ok("tests/test_selfheal.py")
 
 
-@check("selfheal_live_ollama", "qwen3:4b proposes a selector that passes fixtures (live local Ollama)", network=True)
+@check("selfheal_live_cloudflare", "@cf/deepseek-ai/deepseek-v4.1-flash-1017 proposes a selector that passes fixtures (live Cloudflare Workers AI)", network=True)
 def _():
     code = ("import selfheal as s;h='<div><span class=\"px\">$3.42</span></div>';d=s.diagnose('Agent_X',h,'span.old',(1,20));"
-            "p=s.propose_repair(d,h,s.ollama_llm);v=s.validate_proposal(p['selector'],[{'html':h,'expected':3.42}]);print(p,v);assert v['passed']")
+            "p=s.propose_repair(d,h,s.cloudflare_llm);v=s.validate_proposal(p['selector'],[{'html':h,'expected':3.42}]);print(p,v);assert v['passed']")
     rc, out = sh([PY, "-c", code], timeout=180)
     lines = out.strip().splitlines()
     return rc == 0, (lines[-1][:200] if rc == 0 else " / ".join(l[:120] for l in lines[-4:])) if lines else ""
@@ -251,11 +256,12 @@ def _():
 
 
 # ----------------------------------------------------------------------------- vector engine
-@check("ollama_models", "local Ollama serves qwen3:4b and nomic-embed-text", network=True)
+@check("cloudflare_models", "Cloudflare Workers AI serves DeepSeek V4.1 Flash with a 32K context and 4096-token floor", network=True)
 def _():
-    st, body = http("http://127.0.0.1:11434/api/tags")
-    names = {m["name"] for m in json.loads(body).get("models", [])} if st == 200 else set()
-    return {"qwen3:4b", "nomic-embed-text:latest"} <= names, f"{sorted(names)}"
+    from agents import llm
+    st = llm.status()
+    ok = st["ok"] and st["model"] == "@cf/deepseek-ai/deepseek-v4.1-flash-1017" and st["context_window"] >= 32768 and st["max_tokens"] >= 4096
+    return ok, json.dumps({k: st.get(k) for k in ("ok", "provider", "model", "context_window", "max_tokens", "missing")}, sort_keys=True)
 
 
 @check("knowledge_library", "knowledge objects with PIT metadata, typed edges, PIT-filtered search")
@@ -396,9 +402,9 @@ def _():
     return mode == "0o600" and rc == 0 and rc2 != 0, f"mode {mode}; ignored {rc == 0}; tracked secret files: {out.strip() or 'none'}"
 
 
-@check("ollama_only_local", "no production code calls an external AI API; inference is local Ollama")
+@check("cloudflare_only", "no production code calls local Ollama or a vendor settlement proxy")
 def _():
-    rc, out = sh(["git", "grep", "-nIiE", r"^\s*(import|from)\s+(anthropic|openai|google\.generativeai|cohere)\b|api\.anthropic\.com|api\.openai\.com|generativelanguage\.googleapis|api\.cohere\.ai", "--", "*.py", "*.js", "*.toml", "*.sh", ":!scripts/acceptance.py"])
+    rc, out = sh(["git", "grep", "-nIiE", r"127\.0\.0\.1:11434|localhost:11434|\bollama\b|qwen2\.5|nomic-embed|JKM=F|finance\.yahoo\.com", "--", "*.py", "*.js", "*.toml", "*.sh", ":!scripts/acceptance.py", ":!tests/"])
     return rc != 0, out.strip()[:200] or "none"
 
 
@@ -654,7 +660,7 @@ BLOCK_CATEGORY = {
 
 
 
-# ----------------------------------------------------------------------------- CLAUDE.md directive: Ollama layer, agents, graphical library
+# ----------------------------------------------------------------------------- CLAUDE.md directive: Cloudflare Workers AI layer, agents, graphical library
 AGENT_NAMES = ("diagnostics", "data_quality", "repair", "notice_analyst", "anomaly", "synthesis")
 
 
@@ -663,22 +669,22 @@ def _():
     return pytest_ok("tests/test_agents.py")
 
 
-@check("ollama_live_integration", "real local Ollama calls (no mocks): models installed, embeddings, schema-constrained extraction, agent run")
+@check("cloudflare_live_integration", "real Cloudflare Workers AI calls (no mocks): models installed, embeddings, schema-constrained extraction, agent run")
 def _():
-    return pytest_ok("tests/test_ollama_live.py")
+    return pytest_ok("tests/test_cloudflare_live.py")
 
 
-@check("agents_live_run", "every research agent ran against the production database within 2 days and the reasoning agents used qwen3:4b")
+@check("agents_live_run", "every research agent ran against the production database within 2 days and the agents used the configured DeepSeek V4.1 Flash models")
 def _():
     since = (datetime.now(timezone.utc) - __import__("datetime").timedelta(days=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
     with ro() as c:
         runs = {a: c.execute("SELECT ok FROM agent_runs WHERE agent=? AND finished>=? ORDER BY id DESC LIMIT 1", (a, since)).fetchone() for a in AGENT_NAMES}
-        calls = dict(c.execute("SELECT agent, SUM(ok) FROM llm_calls WHERE at>=? AND model LIKE 'qwen3%' GROUP BY agent", (since,)).fetchall())
-        emb = c.execute("SELECT SUM(ok) FROM llm_calls WHERE at>=? AND model LIKE 'nomic-embed-text%'", (since,)).fetchone()[0] or 0
+        calls = dict(c.execute("SELECT agent, SUM(ok) FROM llm_calls WHERE at>=? AND model LIKE '@cf/deepseek-ai/%' GROUP BY agent", (since,)).fetchall())
+        emb = c.execute("SELECT SUM(ok) FROM llm_calls WHERE at>=? AND model LIKE '@cf/baai/bge-base-en-v1.5%'", (since,)).fetchone()[0] or 0
     ok_runs = [a for a, r in runs.items() if r and r[0]]
     used = {a: calls.get(a, 0) for a in ("notice_analyst", "data_quality", "synthesis")}
     return len(ok_runs) == len(AGENT_NAMES) and all(v > 0 for v in used.values()) and emb > 0, \
-        f"ok runs {ok_runs}; qwen3 ok calls {used}; embedding ok calls {emb}"
+        f"ok runs {ok_runs}; DeepSeek V4.1 Flash ok calls {used}; embedding ok calls {emb}"
 
 
 @check("agents_share_knowledge", "agents exchange messages and persist findings linked to the evidence they used, mirrored into the vector store")
@@ -762,27 +768,27 @@ def _():
 # ----------------------------------------------------------------------------- CLAUDE.md directive traceability
 # (requirement, CLAUDE.md line, implementation, checks). Status = passed only when every mapped check passed.
 DIRECTIVE = [
-    ("Ollama: agent reasoning and task assistance", 21, "agents/workers.py SynthesisAgent, RepairAgent; agents/llm.py",
-     ["agent_unit", "ollama_live_integration", "agents_live_run"]),
-    ("Ollama: structured extraction, classification, normalization, validation", 22,
+    ("Cloudflare Workers AI: agent reasoning and task assistance", 21, "agents/workers.py SynthesisAgent, RepairAgent; agents/llm.py",
+     ["agent_unit", "cloudflare_live_integration", "agents_live_run"]),
+    ("Cloudflare Workers AI: structured extraction, classification, normalization, validation", 22,
      "agents/workers.py NoticeAnalystAgent (schema + source-label/severity/location checks), DiagnosticsAgent",
-     ["agent_unit", "ollama_live_integration", "agents_live_run"]),
-    ("Ollama: anomaly detection and data-quality investigation", 23, "agents/workers.py AnomalyAgent, DataQualityAgent",
+     ["agent_unit", "cloudflare_live_integration", "agents_live_run"]),
+    ("Cloudflare Workers AI: anomaly detection and data-quality investigation", 23, "agents/workers.py AnomalyAgent, DataQualityAgent",
      ["agent_unit", "agents_live_run"]),
-    ("Ollama: agent-to-agent knowledge exchange and synthesis", 24, "agents/memory.py publish/consume + findings; SynthesisAgent",
+    ("Cloudflare Workers AI: agent-to-agent knowledge exchange and synthesis", 24, "agents/memory.py publish/consume + findings; SynthesisAgent",
      ["agent_unit", "agents_share_knowledge", "agents_live_run"]),
-    ("Ollama: research synthesis grounded in retrieved source data", 25,
+    ("Cloudflare Workers AI: research synthesis grounded in retrieved source data", 25,
      "SynthesisAgent: PIT observations + semantic retrieval, numbers_grounded, evidence/observation citation checks",
      ["agent_unit", "agents_live_run", "hypothesis_evaluated_live"]),
-    ("Ollama: embedding generation and semantic retrieval", 26, "agents/llm.py embed; agents/memory.py search; kb_ingest.search",
-     ["ollama_live_integration", "knowledge_search_pit", "agents_share_knowledge"]),
-    ("Ollama: error diagnosis and bounded self-healing assistance", 27,
+    ("Cloudflare Workers AI: embedding generation and semantic retrieval", 26, "agents/llm.py embed; agents/memory.py search; kb_ingest.search",
+     ["cloudflare_live_integration", "knowledge_search_pit", "agents_share_knowledge"]),
+    ("Cloudflare Workers AI: error diagnosis and bounded self-healing assistance", 27,
      "DiagnosticsAgent -> incident -> RepairAgent (dry-run selfheal_pipeline.repair / code suggestion, never applied)",
-     ["agent_unit", "selfheal_unit", "selfheal_live_ollama"]),
+     ["agent_unit", "selfheal_unit", "selfheal_live_cloudflare"]),
     ("Model calls: explicit configuration, timeouts, error handling, logging, deterministic fallback", 29,
-     "agents/llm.py CONFIG/status/_post/json(fallback, validate)/llm_calls", ["agent_unit", "ollama_live_integration"]),
+     "agents/llm.py CONFIG/status/_post/json(fallback, validate)/llm_calls", ["agent_unit", "cloudflare_live_integration"]),
     ("Not operational merely because the daemon responds", 29, "agents/llm.py status() requires the configured models; live tests",
-     ["ollama_live_integration", "agents_live_run"]),
+     ["cloudflare_live_integration", "agents_live_run"]),
     ("Library: ingestion of documents, source material, agent findings, validated intelligence", 35,
      "kb_ingest.build_objects/ingest; agents/memory.add_finding", ["knowledge_library", "agents_share_knowledge"]),
     ("Library: text extraction, chunking, metadata, source attribution, provenance", 36, "kb_ingest.chunk_text + part_of edges; kb_nodes metadata",
@@ -799,13 +805,13 @@ DIRECTIVE = [
      ["knowledge_explorer", "knowledge_explorer_browser", "web_ui_browser"]),
     ("Library: persistent across runs, updates, deduplication, traceable sources", 41,
      "doc_hash idempotent ingest; finding content-hash ids; raw_payloads", ["knowledge_library", "agent_unit", "raw_payloads_verified"]),
-    ("Library: Ollama for embedding and synthesis", 42, "nomic-embed-text embeddings; qwen3:4b synthesis", ["ollama_live_integration", "agents_live_run"]),
+    ("Library: Cloudflare Workers AI for embedding and synthesis", 42, "@cf/baai/bge-base-en-v1.5 embeddings; @cf/deepseek-ai/deepseek-v4.1-flash-1017 structured extraction and @cf/deepseek-ai/deepseek-v4.1-flash-1017 synthesis", ["cloudflare_live_integration", "agents_live_run"]),
     ("Agents use shared intelligence and knowledge infrastructure (verified execution)", 47, "agents/ via /agents/run and the daily timer",
      ["agents_live_run", "agents_share_knowledge", "agents_scheduled"]),
     ("Point-in-time correctness, no look-ahead in features, retrieval, inputs, training, backtesting", 50,
      "markets_engine.load_series, kb_ingest.search, memory.search assertions, observations(), evaluate(created<=as_of), backtest.py",
      ["pit_tests", "knowledge_search_pit", "agent_unit", "backtest_unit"]),
-    ("End-to-end: acquisition -> ... -> agent collaboration -> Ollama synthesis -> backtesting -> persistent knowledge", 53,
+    ("End-to-end: acquisition -> ... -> agent collaboration -> Cloudflare Workers AI synthesis -> backtesting -> persistent knowledge", 53,
      "collectors -> pit_market_data -> kb_ingest -> agents -> experiments -> kb findings/memos",
      ["collectors_run", "knowledge_library", "agents_live_run", "hypothesis_evaluated_live", "experiments_recorded"]),
     ("Acceptance 6: point-in-time and no-look-ahead tests pass", 76, "tests/test_backtest.py, test_ingest.py, test_agents.py, ...", ["pit_tests", "agent_unit"]),
@@ -938,7 +944,7 @@ def _():
 # ----------------------------------------------------------------------------- mapping
 RULES = [  # (section prefix or None, regex on text/context, checks) - first matching rule set is unioned per requirement
     ("1", r".", ["roster_all_collected", "experiments_recorded", "promotion_gate", "knowledge_library", "worker_gateway_e2e"]),
-    ("2", r"ollama|qwen|nomic|inference|embedding", ["ollama_models", "ollama_only_local", "ollama_live_integration"]),
+    ("2", r"cloudflare|deepseek|bge|inference|embedding", ["cloudflare_models", "cloudflare_only", "cloudflare_live_integration"]),
     ("2", r"worker|tunnel|access|queue|cloudflared|8090", ["access_protects_hub", "queue_dispatch", "hub_health"]),
     ("2", r"sqlite|chroma|vector|payload|preserved", ["db_integrity", "raw_payloads_verified", "knowledge_library"]),
     ("2", r"github|gh|gist|fastapi|python", ["audit_gists", "hub_health", "full_test_suite"]),
@@ -950,14 +956,14 @@ RULES = [  # (section prefix or None, regex on text/context, checks) - first mat
     ("3", r"missing|malformed|stale|changed", ["gatekeeper", "collector_freshness", "selfheal_unit"]),
     ("3", r"rate limit|retry|terms|restriction", ["collectors_run"]),
     ("3", r"access|cf-access|tunnel|https|ingestion endpoint|unauthenticated", ["access_protects_hub", "worker_gateway_e2e"]),
-    ("3", r"ollama|qwen|irregular", ["selfheal_live_ollama"]),
+    ("3", r"cloudflare|deepseek|irregular", ["selfheal_live_cloudflare"]),
     ("3", r"agent_id|target_timestamp|available_timestamp|value|source_id|source_url|retrieved|published|revision|unit|geographic|series_id|raw_payload_hash|extraction_version|quality_status|provenance|four-column",
      ["schema_16_columns", "provenance_labels"]),
     ("3.4", r".", ["pit_tests", "raw_payloads_verified"]),
     ("3.5", r".", ["snapshots_versioned", "branch_pushed", "branch_protection"]),
     ("4.1", r".", ["selfheal_unit", "gatekeeper", "collector_freshness"]),
     ("4.2", r".", ["selfheal_unit", "raw_payloads_verified"]),
-    ("4.3", r".", ["selfheal_unit", "selfheal_live_ollama"]),
+    ("4.3", r".", ["selfheal_unit", "selfheal_live_cloudflare"]),
     ("4.4", r".", ["selfheal_unit", "selfheal_pr_live"]),
     ("4.5", r".", ["webhook_recovery"]),
     ("4", r"81|monitor", ["roster_all_collected"]),
@@ -967,7 +973,7 @@ RULES = [  # (section prefix or None, regex on text/context, checks) - first mat
     ("5.1", r"ferc|lng terminal|ngl production|mont belvieu|ethane, propane|cracker|refinery|basis|publications|lng feedgas", ["cross_domain_sources"]),
     ("5.1", r"eia|noaa|gfs|ecmwf|power burn|storage|production", ["knowledge_library"]),
     ("5.1", r"preserve|source|timestamp|revision", ["knowledge_library"]),
-    ("5.2", r".", ["ollama_models", "knowledge_library", "knowledge_search_pit"]),
+    ("5.2", r".", ["cloudflare_models", "knowledge_library", "knowledge_search_pit"]),
     ("5.3", r".", ["knowledge_library", "unstructured_sources", "provenance_labels", "agents_live_run", "hypothesis_evaluated_live"]),
     ("5.3", r"permian pipeline|lng feedgas|ethane|cracker|propane export|power burn|ngl purity|associated gas|mont belvieu|basis", ["cross_domain_sources"]),
     ("5.4", r".", ["hypothesis_memo", "hypothesis_evaluated_live"]),

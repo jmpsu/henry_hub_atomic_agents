@@ -67,14 +67,14 @@ def seed(ethane=True, conway=True, final=None, n=420):
                               provenance="extracted_estimate", quality_status="derived_validated")
     for m in range(1, 13):
         ym = f"2026-{12 + (m - 1) % 1:02d}" if m == 1 else f"2027-{m - 1:02d}"
-        ingest.record_observation(c, agent_id=f"Agent_HH_M{m}", target_timestamp="2026-11-17T00:00:00Z", available_timestamp="2026-11-17T09:40:00Z", value=round(3.1 + 0.05 * ((m * 5) % 7), 3), source_id="yahoo_finance_nymex",
-                                  unit="USD/MMBtu", series_id=f"NG{'FGHJKMNQUVXZ'[m % 12]}27.NYM ({ym})", quality_status="delayed_quote_unverified", provenance="measured", published_timestamp="2026-11-17T09:30:00Z",
+        ingest.record_observation(c, agent_id=f"Agent_HH_M{m}", target_timestamp="2026-11-17T00:00:00Z", available_timestamp="2026-11-17T09:40:00Z", value=round(3.1 + 0.05 * ((m * 5) % 7), 3), source_id="cme_reference",
+                                  unit="USD/MMBtu", series_id=f"NG{'FGHJKMNQUVXZ'[m % 12]}27.NYM ({ym})", quality_status="requirement_benchmark", provenance="measured", published_timestamp="2026-11-17T09:30:00Z",
                                   retrieved_timestamp="2026-11-17T09:40:00Z")
     for ym, p in (("2026_12", 84.855), ("2027_01", 86.43)):
-        ingest.record_observation(c, agent_id=f"Agent_TTF_{ym}", target_timestamp="2026-11-17T00:00:00Z", available_timestamp="2026-11-17T11:40:00Z", value=p, source_id="yahoo_finance_nymex", unit="EUR/MWh",
-                                  quality_status="delayed_quote_unverified", published_timestamp="2026-11-17T11:38:27Z", retrieved_timestamp="2026-11-17T11:40:00Z")
-    ingest.record_observation(c, agent_id="Agent_FX_EURUSD", target_timestamp="2026-11-17T00:00:00Z", available_timestamp="2026-11-17T11:40:00Z", value=1.0995, source_id="yahoo_finance_nymex", unit="USD/EUR",
-                              quality_status="delayed_quote_unverified", published_timestamp="2026-11-17T11:38:00Z", retrieved_timestamp="2026-11-17T11:40:00Z")
+        ingest.record_observation(c, agent_id=f"Agent_TTF_{ym}", target_timestamp="2026-11-17T00:00:00Z", available_timestamp="2026-11-17T11:40:00Z", value=p, source_id="cme_reference", unit="EUR/MWh",
+                                  quality_status="requirement_benchmark", published_timestamp="2026-11-17T11:38:27Z", retrieved_timestamp="2026-11-17T11:40:00Z")
+    ingest.record_observation(c, agent_id="Agent_FX_EURUSD", target_timestamp="2026-11-17T00:00:00Z", available_timestamp="2026-11-17T11:40:00Z", value=1.0995, source_id="cme_reference", unit="USD/EUR",
+                              quality_status="requirement_benchmark", published_timestamp="2026-11-17T11:38:00Z", retrieved_timestamp="2026-11-17T11:40:00Z")
     for i, a in enumerate(me.DRIVER_GROUPS[7][2]):
         ingest.record_observation(c, agent_id=a, target_timestamp="2026-08-01T00:00:00Z", available_timestamp="2026-10-31T00:00:00Z", value=60000.0 + 1000 * i, source_id="eia_test", unit="MMcf/month")
     for i, a in enumerate(me.DRIVER_GROUPS[8][2]):

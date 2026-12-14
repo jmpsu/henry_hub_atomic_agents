@@ -1,6 +1,7 @@
-"""Research agents, Ollama layer and shared memory. Unit tests use a scripted stand-in for the model (FakeLLM) and a real
-LLM object over a mocked HTTP transport; tests/test_ollama_live.py exercises the real local model."""
+"""Research agents, Workers AI layer and shared memory. Unit tests use a scripted stand-in for the model (FakeLLM) and a real
+LLM object over a mocked HTTP transport; tests/test_cloudflare_live.py exercises the real Workers AI endpoint."""
 import json, os, sqlite3, sys, unittest
+from unittest.mock import patch
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -102,29 +103,41 @@ class Guards(unittest.TestCase):
         self.assertEqual(numbers_grounded("output 85.1 Bcf/d", "latest 84.47 Bcf/d"), ["85.1"])
 
 
-class OllamaLayer(unittest.TestCase):
-    """The real LLM class over a mocked HTTP transport: config, retries, timeouts, fallback logging, model-presence check."""
+class WorkersAILayer(unittest.TestCase):
+    """The real LLM class over a mocked HTTP transport: config, retries, timeouts, fallback logging, credential check."""
     def conn(self):
         c = sqlite3.connect(":memory:"); llm_mod.ensure(c); return c
 
     def test_config_is_explicit_and_complete(self):
-        for task in ("extract", "classify", "interpret", "investigate", "triage", "synthesize", "diagnose", "embed"):
+        for task in ("extract", "classify", "interpret", "investigate", "triage", "synthesize", "diagnose", "selector_repair", "kg_triplets", "embed"):
             cfg = llm_mod.CONFIG[task]
-            self.assertTrue(cfg["model"]); self.assertGreater(cfg["timeout"], 0)
-        self.assertEqual(llm_mod.CONFIG["synthesize"]["model"], llm_mod.REASONING_MODEL)
+            self.assertTrue(cfg["model"]); self.assertGreater(cfg["timeout"], 0); self.assertGreater(cfg["num_ctx"], 0)
+        for task in ("extract", "classify", "investigate", "triage", "diagnose", "selector_repair", "kg_triplets"):
+            cfg = llm_mod.CONFIG[task]
+            self.assertEqual(cfg["model"], llm_mod.CODER_MODEL)
+            self.assertEqual((cfg["num_ctx"], cfg["num_predict"]), (llm_mod.CODER_CTX, llm_mod.CODER_TOKENS))
+        for task in ("interpret", "synthesize"):
+            cfg = llm_mod.CONFIG[task]
+            self.assertEqual(cfg["model"], llm_mod.REASONING_MODEL)
+            self.assertEqual((cfg["num_ctx"], cfg["num_predict"]), (llm_mod.REASONING_CTX, llm_mod.REASONING_TOKENS))
+        self.assertEqual(llm_mod.CHAT_MODEL, llm_mod.REASONING_MODEL)
+        self.assertEqual(llm_mod.KG_MODEL, llm_mod.CODER_MODEL)
         self.assertEqual(llm_mod.CONFIG["embed"]["model"], llm_mod.EMBED_MODEL)
 
     def test_retry_on_5xx_then_success(self):
         calls = []
         def handler(req):
             calls.append(1)
-            return httpx.Response(503) if len(calls) == 1 else httpx.Response(200, json={"response": '{"category":"network","likely_fix":"x"}'})
+            if len(calls) == 1:
+                return httpx.Response(503)
+            return httpx.Response(200, json={"choices": [{"message": {"content": '{"category":"network","likely_fix":"x"}'}, "finish_reason": "stop"}]})
         c = self.conn()
-        orig = llm_mod.time.sleep; llm_mod.time.sleep = lambda s: None
+        orig = llm_mod.cloudflare_ai.time.sleep; llm_mod.cloudflare_ai.time.sleep = lambda s: None
         try:
-            out = LLM(c, "t", httpx.Client(transport=httpx.MockTransport(handler))).json("diagnose", "p", {"required": ["category"]})
+            with patch.dict(os.environ, {"CLOUDFLARE_AI_TOKEN": "test-token"}):
+                out = LLM(c, "t", httpx.Client(transport=httpx.MockTransport(handler))).json("diagnose", "p", {"required": ["category"]})
         finally:
-            llm_mod.time.sleep = orig
+            llm_mod.cloudflare_ai.time.sleep = orig
         self.assertEqual(out["category"], "network"); self.assertEqual(len(calls), 2)
         self.assertEqual(c.execute("SELECT ok, fallback FROM llm_calls").fetchall(), [(1, 0)])
 
@@ -132,23 +145,26 @@ class OllamaLayer(unittest.TestCase):
         def handler(req):
             raise httpx.ReadTimeout("slow", request=req)
         c = self.conn(); m = LLM(c, "t", httpx.Client(transport=httpx.MockTransport(handler)))
-        out = m.json("extract", "p", {"required": ["x"]}, fallback=lambda: {"x": "rules"}, version="v9")
+        with patch.dict(os.environ, {"CLOUDFLARE_AI_TOKEN": "test-token"}):
+            out = m.json("extract", "p", {"required": ["x"]}, fallback=lambda: {"x": "rules"}, version="v9")
         self.assertEqual(out, {"x": "rules"}); self.assertEqual(m.last_source, "fallback")
         ok, fb, err, ver = c.execute("SELECT ok, fallback, error, prompt_version FROM llm_calls").fetchone()
         self.assertEqual((ok, fb, ver), (0, 1, "v9")); self.assertIn("ReadTimeout", err)
 
     def test_invalid_output_fails_validation(self):
-        h = lambda req: httpx.Response(200, json={"response": '{"severity":"catastrophic"}'})
+        h = lambda req: httpx.Response(200, json={"choices": [{"message": {"content": '{"severity":"catastrophic"}'}, "finish_reason": "stop"}]})
         c = self.conn(); m = LLM(c, "t", httpx.Client(transport=httpx.MockTransport(h)))
-        out = m.json("extract", "p", {"required": ["severity"]}, fallback=lambda: {"severity": "low"},
-                     validate=lambda o: None if o["severity"] in ("low", "high") else "bad severity")
+        with patch.dict(os.environ, {"CLOUDFLARE_AI_TOKEN": "test-token"}):
+            out = m.json("extract", "p", {"required": ["severity"]}, fallback=lambda: {"severity": "low"},
+                         validate=lambda o: None if o["severity"] in ("low", "high") else "bad severity")
         self.assertEqual(out, {"severity": "low"})
         self.assertIn("bad severity", c.execute("SELECT error FROM llm_calls").fetchone()[0])
 
     def test_no_fallback_raises(self):
-        h = lambda req: httpx.Response(200, json={"response": ""})
+        h = lambda req: httpx.Response(200, json={"choices": [{"message": {"content": ""}, "finish_reason": "stop"}]})
         with self.assertRaises(ValueError):
-            LLM(self.conn(), "t", httpx.Client(transport=httpx.MockTransport(h))).json("extract", "p", {})
+            with patch.dict(os.environ, {"CLOUDFLARE_AI_TOKEN": "test-token"}):
+                LLM(self.conn(), "t", httpx.Client(transport=httpx.MockTransport(h))).json("extract", "p", {})
 
     def test_unavailable_model_skips_network(self):
         h = lambda req: (_ for _ in ()).throw(AssertionError("network must not be called"))
@@ -157,12 +173,22 @@ class OllamaLayer(unittest.TestCase):
         with self.assertRaises(llm_mod.ModelUnavailable):
             m.embed("x")
 
-    def test_status_requires_models_not_just_daemon(self):
-        h = lambda req: httpx.Response(200, json={"models": [{"name": "nomic-embed-text:latest"}]})
-        st = llm_mod.status(httpx.Client(transport=httpx.MockTransport(h)))
-        self.assertTrue(st["daemon"]); self.assertFalse(st["ok"]); self.assertIn(llm_mod.REASONING_MODEL, st["missing"])
-        down = llm_mod.status(httpx.Client(transport=httpx.MockTransport(lambda req: (_ for _ in ()).throw(httpx.ConnectError("refused")))))
-        self.assertFalse(down["daemon"]); self.assertFalse(down["ok"])
+    def test_status_requires_cloudflare_credentials(self):
+        with patch.dict(os.environ, {"CLOUDFLARE_AI_TOKEN": "test-token"}):
+            st = llm_mod.status()
+        self.assertTrue(st["ok"]); self.assertEqual(st["provider"], "cloudflare_workers_ai")
+        self.assertEqual(st["model"], "@cf/deepseek-ai/deepseek-v4.1-flash-1017")
+        self.assertGreaterEqual(st["context_window"], 32768); self.assertGreaterEqual(st["max_tokens"], 4096)
+        with patch.dict(os.environ, {"HH_CLOUDFLARE_AI_ENV": "/nonexistent/cloudflare.env", "CLOUDFLARE_AI_TOKEN": "", "CLOUDFLARE_API_TOKEN": ""}):
+            down = llm_mod.status()
+        self.assertFalse(down["ok"]); self.assertIn("CLOUDFLARE_AI_TOKEN", down["missing"])
+
+    def test_unreadable_local_credential_file_is_ignored(self):
+        env = {"HH_CLOUDFLARE_AI_ENV": "/root/.cloudflare-ai.env", "CLOUDFLARE_AI_TOKEN": "", "CLOUDFLARE_API_TOKEN": ""}
+        with patch.dict(os.environ, env):
+            with patch.object(llm_mod.cloudflare_ai.Path, "read_text", side_effect=PermissionError("denied")):
+                down = llm_mod.status()
+        self.assertFalse(down["ok"]); self.assertIn("CLOUDFLARE_AI_TOKEN", down["missing"])
 
 
 class Bus(unittest.TestCase):
@@ -295,7 +321,7 @@ class Agents(unittest.TestCase):
         self.assertEqual(a["notice_analyst"]["by_source"], {"model": 0, "fallback": 2})
         ex = dict(sqlite3.connect(db).execute("SELECT document_id, model FROM notice_extractions").fetchall())
         self.assertEqual(set(ex.values()), {"rules_v1"})
-        self.assertIn("model unavailable", sqlite3.connect(db).execute(
+        self.assertIn("Cloudflare Workers AI unavailable", sqlite3.connect(db).execute(
             "SELECT document FROM kb_nodes WHERE id=?", (a["anomaly"]["anomalies"][0]["finding"],)).fetchone()[0])
         self.assertEqual(a["repair"]["proposals"][0]["action"], "code_suggestion")    # layout_change incident handed to the repair agent
         self.assertFalse(a["synthesis"]["ok"])                                        # synthesis fails closed: no model, no hypothesis

@@ -11,16 +11,39 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 MIGRATIONS_DIR = Path(__file__).resolve().parent
+LNG_DSS_MIGRATION = "0008_init_pit_tables.sql"
 
 
-def list_migrations() -> list[Path]:
-    return sorted(MIGRATIONS_DIR.glob("[0-9][0-9][0-9][0-9]_*.sql"))
+def list_migrations(scope: str = "full") -> list[Path]:
+    files = sorted(MIGRATIONS_DIR.glob("[0-9][0-9][0-9][0-9]_*.sql"))
+    if scope == "lng_dss":
+        return [f for f in files if f.name == LNG_DSS_MIGRATION]
+    return files
+
+
+def detect_scope(conn: sqlite3.Connection) -> str:
+    """Select the migration set that matches the database's existing schema.
+
+    The DSS database is built directly by ``db.store.migrate`` from the canonical
+    ``0008_init_pit_tables.sql`` migration.  The older 0001-0007 files target the
+    legacy ``pit_market_data`` warehouse and cannot run against the DSS tables.
+    """
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if "contract_valuations" in tables and "pit_market_data" not in tables:
+        return "lng_dss"
+    return "full"
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--db", default=os.environ.get("DB_PATH", ""))
     ap.add_argument("--check", action="store_true", help="Verify all migrations are applied without modifying DB")
+    ap.add_argument(
+        "--scope",
+        choices=("auto", "full", "lng_dss"),
+        default="auto",
+        help="Migration set: auto detects the DSS schema; full applies 0001-0008; lng_dss applies 0008 only",
+    )
     args = ap.parse_args()
 
     if not args.db or not Path(args.db).is_file():
@@ -30,7 +53,12 @@ def main() -> int:
     conn = sqlite3.connect(args.db, timeout=30.0)
     try:
         conn.execute("PRAGMA busy_timeout = 30000")
-        files = list_migrations()
+        scope = detect_scope(conn) if args.scope == "auto" else args.scope
+        files = list_migrations(scope)
+        if not files:
+            print(f"ERROR: no migrations found for scope {scope!r}", file=sys.stderr)
+            return 1
+        print(f"Migration scope: {scope} ({len(files)} file(s))")
         if args.check:
             tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
             if "schema_migrations" not in tables:

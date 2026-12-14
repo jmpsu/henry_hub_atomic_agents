@@ -29,10 +29,20 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt pytest jsonschema
       - name: Gate on tests and Worker validation
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          if [ -d tests ]; then pytest -q --ignore=tests/test_ollama_live.py; fi
-          node --input-type=module --check < worker.js
-          npx --yes wrangler@4 deploy --dry-run --outdir /tmp/worker-dryrun
+          if [ -d tests ]; then
+            if [ -n "${CLOUDFLARE_API_TOKEN:-}" ]; then
+              pytest -q --ignore=tests/test_ollama_live.py
+            else
+              echo "::warning::Cloudflare credentials are not configured; skipping live Workers AI integration tests"
+              pytest -q --ignore=tests/test_ollama_live.py --ignore=tests/test_cloudflare_live.py
+            fi
+          fi
+          node --input-type=module --check < deploy/cloudflare_worker.js
+          npx --yes wrangler@4 deploy --dry-run -c deploy/wrangler.toml --outdir /tmp/worker-dryrun
       - name: Build and verify coordinated release artifacts
         id: build
         run: |

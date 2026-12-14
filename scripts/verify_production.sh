@@ -61,15 +61,14 @@ cnt = client.get_or_create_collection("henry_hub_alpha_graph").count()
 print(f"    ChromaDB OK (henry_hub_alpha_graph nodes={cnt})")
 PY
 
-echo "5/8 Checking required Ollama models..."
-OLLAMA_TAGS="$(curl -fsS -m 10 http://127.0.0.1:11434/api/tags)"
-python3 - "$OLLAMA_TAGS" <<'PY'
-import json, sys
-models = {m["name"] for m in json.loads(sys.argv[1]).get("models", [])}
-for req in ("qwen3:4b", "nomic-embed-text"):
-    if not any(m == req or m.startswith(req + ":") for m in models):
-        raise SystemExit(f"Missing required Ollama model {req}; found {sorted(models)}")
-print("    Ollama OK (qwen3:4b, nomic-embed-text present)")
+echo "5/8 Checking Cloudflare Workers AI..."
+PROD_ROOT="$PROD_ROOT" PYTHONPATH="$PROD_ROOT/current" "$PROD_ROOT/current/.venv/bin/python" - <<'PY'
+import json, os
+from agents import llm
+st = llm.status()
+if not (st["ok"] and st["model"] == "@cf/deepseek-ai/deepseek-v4.1-flash-1017" and st["context_window"] >= 32768 and st["max_tokens"] >= 4096):
+    raise SystemExit("Cloudflare Workers AI not ready: " + json.dumps(st, sort_keys=True))
+print("    Cloudflare Workers AI OK (" + st["model"] + f", context {st['context_window']}, max_tokens {st['max_tokens']})")
 PY
 
 echo "6/8 Checking public read-only endpoints..."

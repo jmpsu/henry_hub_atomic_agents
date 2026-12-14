@@ -2,16 +2,15 @@ import asyncio, json, os, sqlite3, subprocess, sys, hashlib, shutil
 from datetime import datetime, timezone
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
-import httpx
 import chromadb
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import scenario
 import kb_ingest
 import notify
+from agents.llm import CODER_TOKENS
+from engine import cloudflare_ai
 
 app = FastAPI()
-OLLAMA_GEN_URL = "http://127.0.0.1:11434/api/generate"
-OLLAMA_EMB_URL = "http://127.0.0.1:11434/api/embeddings"
 DB_PATH = os.environ.get("DB_PATH", "")
 if not DB_PATH or not os.path.isabs(DB_PATH) or not os.path.isfile(DB_PATH):
     # No silent fallback to a cwd-relative or default database.
@@ -26,14 +25,7 @@ class CommandRequest(BaseModel):
     as_of_timestamp: str | None = None
 
 async def get_embedding(text: str) -> list[float]:
-    async with httpx.AsyncClient() as client:
-        resp = await client.post(
-            OLLAMA_EMB_URL,
-            json={"model": "nomic-embed-text", "prompt": text},
-            timeout=30.0
-        )
-        resp.raise_for_status()
-        return resp.json()["embedding"]
+    return await asyncio.to_thread(cloudflare_ai.embed, text)
 
 _AGENT_HINTS = [
     (("storage", "inventory", "salt", "injection", "withdrawal"), "Agent_Storage_%"),
@@ -126,29 +118,29 @@ async def generate_pit_analysis(user_query: str, sql_ctx: str, vec_ctx: str, as_
         "- 'alpha_thesis': Concise 2-sentence market impact summary building on linked vector nodes.\n"
         "Keep sql_query under 150 characters and alpha_thesis under 40 words; do not repeat timestamps in the thesis. "
         f"Example: {{\"sql_query\":\"SELECT agent_id,value FROM pit_market_data WHERE available_timestamp <= '{as_of}' LIMIT 20\","
-        "\"scenario_delta_bcf\":-1.2,\"alpha_thesis\":\"Supply loss tightens the balance. Prompt-month should firm.\"} /no_think"
+        "\"scenario_delta_bcf\":-1.2,\"alpha_thesis\":\"Supply loss tightens the balance. Prompt-month should firm.\"}"
     )
-    payload = {
-        "model": "qwen3:4b",
-        "prompt": prompt,
-        "stream": False,
-        "think": False,
-        "keep_alive": -1,
-        "format": {
-            "type": "object",
-            "properties": {
-                "sql_query": {"type": "string"},
-                "scenario_delta_bcf": {"type": "number"},
-                "alpha_thesis": {"type": "string"}
-            },
-            "required": ["sql_query", "scenario_delta_bcf", "alpha_thesis"]
+    schema = {
+        "type": "object",
+        "properties": {
+            "sql_query": {"type": "string"},
+            "scenario_delta_bcf": {"type": "number"},
+            "alpha_thesis": {"type": "string"}
         },
-        "options": {"temperature": 0.0, "num_ctx": 2048, "num_predict": 180}
+        "required": ["sql_query", "scenario_delta_bcf", "alpha_thesis"]
     }
-    async with httpx.AsyncClient() as client:
-        resp = await client.post(OLLAMA_GEN_URL, json=payload, timeout=60.0)
-        resp.raise_for_status()
-        return json.loads(resp.json()["response"])
+    payload = await asyncio.to_thread(
+        cloudflare_ai.chat,
+        [{"role": "user", "content": prompt}],
+        max_tokens=CODER_TOKENS,
+        temperature=0.0,
+        response_format={"type": "json_schema", "json_schema": {"name": "pit_analysis", "schema": schema}},
+        timeout=300.0,
+    )
+    content = ((payload.get("choices") or [{}])[0].get("message") or {}).get("content")
+    if not content:
+        raise RuntimeError("Workers AI returned no PIT analysis content")
+    return json.loads(content)
 
 def execute_readonly_sql(sql: str, as_of: str) -> list:
     """Model/fallback SQL runs only inside the PIT sandbox (cutoff view + authorizer + row cap + step limit)."""
@@ -357,7 +349,7 @@ _AGENTS_LOCK = asyncio.Lock()
 _AGENTS_LAST: dict = {}
 
 
-async def _run_agents(notice_limit: int = 25, trigger: str = "api") -> dict:
+async def _run_agents(notice_limit: int = 150, trigger: str = "api") -> dict:
     from agents import workers
     async with _AGENTS_LOCK:
         rep = await asyncio.to_thread(workers.run_all, DB_PATH, kb_collection, None, None, max(1, min(notice_limit, 200)))
@@ -367,9 +359,9 @@ async def _run_agents(notice_limit: int = 25, trigger: str = "api") -> dict:
 
 
 @app.post("/agents/run")
-async def agents_run(notice_limit: int = 25):
+async def agents_run(notice_limit: int = 150):
     """Run the research agents (diagnostics, data quality, repair assistance, pipeline-notice analyst, anomaly, cross-domain
-    synthesis) point-in-time now. They use local Ollama, the shared knowledge library (including this process's Chroma
+    synthesis) point-in-time now. They use Cloudflare Workers AI, the shared knowledge library (including this process's Chroma
     collection) and the message bus. Access-protected like every privileged route."""
     if _AGENTS_LOCK.locked():
         raise HTTPException(status_code=409, detail="agents already running")
@@ -401,7 +393,7 @@ async def agents_activity(limit: int = 20):
         finally:
             conn.close()
     out = await asyncio.to_thread(q)
-    out["ollama"] = await asyncio.to_thread(agent_llm.status)
+    out["cloudflare_ai"] = await asyncio.to_thread(agent_llm.status)
     out["last_trigger"] = _AGENTS_LAST
     out["running"] = _AGENTS_LOCK.locked()
     return out

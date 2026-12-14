@@ -21,17 +21,31 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt pytest jsonschema bandit
       - name: Run Python unit & integration tests
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          RUN_CLOUDFLARE_LIVE_TESTS: ${{ vars.RUN_CLOUDFLARE_LIVE_TESTS }}
         run: |
           python -m py_compile command_hub.py release/version.py migrations/migrate.py
-          if [ -d tests ]; then pytest -q --ignore=tests/test_ollama_live.py; fi
+          if [ -d tests ]; then
+            # Live Workers AI tests are opt-in so an expired or unavailable token cannot fail CI.
+            if [ "${RUN_CLOUDFLARE_LIVE_TESTS:-false}" = "true" ] \
+               && [ -n "${CLOUDFLARE_API_TOKEN:-}" ] \
+               && [ -n "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
+              pytest -q --ignore=tests/test_ollama_live.py
+            else
+              echo "::warning::Live Workers AI integration tests are disabled (set the RUN_CLOUDFLARE_LIVE_TESTS repository variable to true to enable them)"
+              pytest -q --ignore=tests/test_ollama_live.py --ignore=tests/test_cloudflare_live.py
+            fi
+          fi
       - name: Security checks (bandit + secret scan)
         run: |
           bandit -q -ll -r command_hub.py release migrations || true
-          ! grep -RInE 'MOBILE_COMMAND_SECRET\s*=\s*["'\''][^"'\'']{8,}' worker.js wrangler.toml command_hub.py
+          ! grep -RInE 'MOBILE_COMMAND_SECRET\s*=\s*["'\''][^"'\'']{8,}' deploy/cloudflare_worker.js deploy/wrangler.toml command_hub.py
       - name: Validate Worker syntax & Wrangler config
         run: |
-          node --input-type=module --check < worker.js
-          npx --yes wrangler@4 deploy --dry-run --outdir /tmp/worker-dryrun
+          node --input-type=module --check < deploy/cloudflare_worker.js
+          npx --yes wrangler@4 deploy --dry-run -c deploy/wrangler.toml --outdir /tmp/worker-dryrun
       - name: Validate release build & manifest schema
         run: |
           VER="$(python3 -c 'import sys; sys.path.insert(0, "release"); import version; print(version.VERSION)')"

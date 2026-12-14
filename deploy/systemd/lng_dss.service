@@ -1,0 +1,21 @@
+[Unit]
+Description=LNG Supply-Side Economics Point-in-Time Alpha DSS (VPS 127.0.0.1:8099)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/root/henry_hub_atomic_agents
+Environment=PATH=/root/henry_hub_atomic_agents/.venv/bin:/usr/local/bin:/usr/bin:/bin
+Environment=PYTHONUNBUFFERED=1
+EnvironmentFile=/root/henry_hub_atomic_agents/.env
+EnvironmentFile=-/root/.cloudflare-ai.systemd.env
+ExecStart=/root/henry_hub_atomic_agents/.venv/bin/uvicorn service.lng_dss:app --host 127.0.0.1 --port 8099 --no-server-header
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

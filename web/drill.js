@@ -101,7 +101,7 @@
     l0.append(val, mk("div", "asof", `as of cutoff ${n.cutoff}`));
     if (n.status === "withheld") l0.append(mk("div", "drill-note warn", n.text && n.text !== "withheld" ? n.text : "withheld: an operand has no data, so no number is shown"));
     body.append(l0);
-    const ask = mk("button", "drill-ask", "Ask Ollama about this"); ask.type = "button";
+    const ask = mk("button", "drill-ask", "Ask DeepSeek about this"); ask.type = "button";
     ask.addEventListener("click", () => { window.dispatchEvent(new CustomEvent("ngl-ask", { detail: { metric: (stack[0] && stack[0].metric || "").split(":")[0], agent: n.leaf ? n.leaf.agent_id : null, title: n.label } })); window.scrollTo({ top: 0, behavior: "smooth" }); });
     l0.append(ask);
     if (n.note) body.append(mk("div", "drill-note", n.note));

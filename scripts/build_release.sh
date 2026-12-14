@@ -56,13 +56,15 @@ PY
 LINUX_TAR="quant-hub-${VERSION}-linux.tar.gz"
 tar -C "$LINUX_STAGE" --sort=name --numeric-owner -czf "$OUT_DIR/$LINUX_TAR" .
 
-cp "$ROOT/worker.js" "$WORKER_STAGE/worker.js"
-cp "$ROOT/wrangler.toml" "$WORKER_STAGE/wrangler.toml"
+mkdir -p "$WORKER_STAGE/deploy" "$WORKER_STAGE/web"
+cp "$ROOT/deploy/cloudflare_worker.js" "$WORKER_STAGE/deploy/cloudflare_worker.js"
+cp "$ROOT/deploy/wrangler.toml" "$WORKER_STAGE/deploy/wrangler.toml"
+cp -a "$ROOT/web/lng_dss" "$WORKER_STAGE/web/lng_dss"
 for f in package.json package-lock.json; do
   [[ -f "$ROOT/$f" ]] && cp "$ROOT/$f" "$WORKER_STAGE/$f"
 done
 
-python3 - "$WORKER_STAGE/wrangler.toml" "$WORKER_STAGE/release_metadata.json" "$VERSION" "$GIT_COMMIT" "$TAG" <<'PY'
+python3 - "$WORKER_STAGE/deploy/wrangler.toml" "$WORKER_STAGE/release_metadata.json" "$VERSION" "$GIT_COMMIT" "$TAG" <<'PY'
 import json, re, sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -109,7 +111,7 @@ def file_meta(name: str) -> dict:
         "size_bytes": len(data),
     }
 
-wtoml = Path(root, "wrangler.toml").read_text(encoding="utf-8")
+wtoml = Path(root, "deploy/wrangler.toml").read_text(encoding="utf-8")
 wname = re.search(r'(?m)^name\s*=\s*"([^"]+)"', wtoml).group(1)
 compat = re.search(r'(?m)^compatibility_date\s*=\s*"([^"]+)"', wtoml).group(1)
 queues = sorted(set(re.findall(r'(?m)^(?:queue|dead_letter_queue)\s*=\s*"([^"]+)"', wtoml)))
@@ -150,7 +152,7 @@ cat > "$OUT_DIR/RELEASE_NOTES.md" <<MD
 - **Version:** \`$VERSION\`
 - **Git Commit:** \`$GIT_COMMIT\`
 - **Linux Target:** \`quant_hub.service\` (127.0.0.1:8090) & \`quant_markets.service\` (127.0.0.1:8095)
-- **Cloudflare Target:** \`quant-gateway\` Worker
+- **Cloudflare Target:** \`lng-alpha\` Worker
 - **Artifacts:** \`$LINUX_TAR\`, \`$WORKER_TAR\`, \`$MANIFEST_FILE\`, \`SHA256SUMS\`
 MD
 

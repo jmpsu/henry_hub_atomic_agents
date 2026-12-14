@@ -27,7 +27,7 @@ import kb_ingest
 
 BASE_DIR = Path(__file__).resolve().parent
 DEFAULT_DB = str(BASE_DIR / "runtime" / "literature_kb.db")
-DOC_PREFIX, QUERY_PREFIX = "search_document: ", "search_query: "   # nomic-embed-text task prefixes
+DOC_PREFIX, QUERY_PREFIX = "", ""   # BGE embeddings do not use task prefixes
 
 
 def _migrate_lit_docs_sha_unique(conn: sqlite3.Connection) -> None:

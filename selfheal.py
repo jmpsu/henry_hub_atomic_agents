@@ -6,6 +6,8 @@ import re
 import subprocess
 from html.parser import HTMLParser
 
+from agents.llm import CODER_TOKENS
+
 
 class _Collect(HTMLParser):
     def __init__(self, selector):
@@ -106,7 +108,7 @@ def _usable(selector: str, html: str, failed: str) -> bool:
 
 
 def propose_repair(diag: dict, html: str, llm) -> dict:
-    """llm(prompt, schema) -> dict. The prompt ends with /no_think; callers use num_predict 180.
+    """llm(prompt, schema) -> dict. The prompt ends with /no_think; callers use the coder token budget.
     A proposal that repeats the failed selector or extracts nothing from the page is rejected, and the model gets one
     more attempt with the selectors actually present in the page listed. The result is still only a PROPOSAL:
     validate_proposal() against preserved fixtures decides whether it is accepted."""
@@ -134,19 +136,19 @@ def propose_repair(diag: dict, html: str, llm) -> dict:
     return {"selector": sel, "attempts": attempts}
 
 
-def ollama_llm(prompt: str, schema: dict, url="http://127.0.0.1:11434/api/generate", model="qwen3:4b", timeout=60) -> dict:
-    """Default llm() for propose_repair. qwen3 returns an EMPTY response unless thinking is disabled, so "think": False is
-    required alongside the /no_think suffix; num_predict stays at 180 and the JSON schema is enforced by Ollama."""
-    import urllib.request
-    if not prompt.rstrip().endswith("/no_think"):
-        prompt = prompt.rstrip() + " /no_think"
-    payload = json.dumps({"model": model, "prompt": prompt, "format": schema, "stream": False, "think": False,
-                          "options": {"temperature": 0, "num_ctx": 2048, "num_predict": 180}}).encode()
-    req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        text = json.loads(resp.read().decode()).get("response", "")
+def cloudflare_llm(prompt: str, schema: dict, timeout: int = 300) -> dict:
+    """Default llm() for propose_repair, schema-constrained on Cloudflare Workers AI."""
+    from engine import cloudflare_ai
+    payload = cloudflare_ai.chat(
+        [{"role": "user", "content": prompt}],
+        max_tokens=CODER_TOKENS,
+        temperature=0.0,
+        response_format={"type": "json_schema", "json_schema": {"name": "repair", "schema": schema}},
+        timeout=timeout,
+    )
+    text = ((payload.get("choices") or [{}])[0].get("message") or {}).get("content", "")
     if not text.strip():
-        raise RuntimeError("Ollama returned an empty response (is thinking disabled?)")
+        raise RuntimeError("Workers AI returned an empty repair response")
     return json.loads(text)
 
 

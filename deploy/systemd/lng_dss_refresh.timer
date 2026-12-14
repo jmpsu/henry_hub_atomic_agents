@@ -1,0 +1,12 @@
+[Unit]
+Description=Run the LNG DSS end-to-end refresh every six hours (UTC)
+
+[Timer]
+OnCalendar=*-*-* 00,06,12,18:05:00 UTC
+Persistent=true
+AccuracySec=1min
+RandomizedDelaySec=5min
+Unit=lng_dss_refresh.service
+
+[Install]
+WantedBy=timers.target

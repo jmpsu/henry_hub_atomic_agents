@@ -39,10 +39,10 @@ echo "collector/ingestion modules: $(find $LIVE -maxdepth 3 \( -iname '*collecto
 echo "test files: $(find $LIVE -maxdepth 3 -name 'test_*.py' -not -path '*/.venv/*' | head | tr '\n' ' ')"
 echo "scheduling (cron/timers mentioning hub): $( (crontab -l 2>/dev/null; systemctl list-timers --all --no-pager 2>/dev/null) | grep -iE 'henry|quant|collector|ingest' | tr '\n' ' ')"
 
-section "4 PYTHON / NODE / OLLAMA"
+section "4 PYTHON / NODE / CLOUDFLARE WORKERS AI"
 run "$ROOT/.venv/bin/python" --version; run "$ROOT/.venv/bin/python" -m pip check
-run node --version; run ollama --version; run ollama ps
-echo "ollama models:"; curl -s -m 5 127.0.0.1:11434/api/tags | python3 -c "import sys,json;print([m['name'] for m in json.load(sys.stdin)['models']])" 2>&1
+run node --version
+echo "Cloudflare Workers AI:"; PYTHONPATH="$ROOT" "$ROOT/.venv/bin/python" -c "from agents import llm; import json; print(json.dumps(llm.status(), sort_keys=True))" 2>&1
 
 section "5 ENVIRONMENT FILE (names only)"
 ENVF="$LIVE/.env"; [ -f "$ENVF" ] && { stat -c 'perms=%a owner=%U' "$ENVF"; sed -E 's/=.*/=[PRESENT]/' "$ENVF" | grep -v '^#' ; } || echo "MISSING $ENVF"
@@ -74,10 +74,10 @@ section "7 LOCAL API"
 curl -s -m 8 -o /dev/null -w "GET /execute (expect 405): %{http_code}\n" $API/execute
 curl -s -m 8 -o /dev/null -w "GET /health: %{http_code}\n" $API/health
 curl -s -m 8 $API/openapi.json | python3 -c "import sys,json;print('routes:',list(json.load(sys.stdin)['paths']))" 2>&1
-ss -ltn | grep -E ':(8090|11434) '
+ss -ltn | grep -E ':8090 ' || true
 
 section "8 CLOUDFLARED"
-run systemctl status cloudflared --no-pager -n 3; MAXL=40 run grep -A3 -E 'hostname: quant|hostname: ollama' /etc/cloudflared/config.yml
+run systemctl status cloudflared --no-pager -n 3; MAXL=40 run grep -A3 -E 'hostname: quant' /etc/cloudflared/config.yml
 echo "quant route target: $(grep -A1 'quant.joeysvault.app' /etc/cloudflared/config.yml | tail -1)"
 
 section "9 DNS / TLS"

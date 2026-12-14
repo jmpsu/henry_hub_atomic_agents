@@ -16,7 +16,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import notify  # noqa: E402
 from collectors import (cpc_degree_days, ecmwf_hdd, eia930_power_burn, eia_coal_rail, eia_coal_spot, eia_ng_monthly, eia_petroleum_spot, eia_prices, eia_storage,  # noqa: E402
-                        gfs_hdd, eia_ng_flows, hh_forward_yahoo, ttf_forward_yahoo, metar_ambient, kinder_morgan_notices, noaa_cpc_discussion, rggi_auctions, steo_production)
+                        gfs_hdd, eia_ng_flows, metar_ambient, kinder_morgan_notices, noaa_cpc_discussion, rggi_auctions, steo_production)
 
 
 def selector_agents() -> dict:
@@ -33,6 +33,12 @@ def selector_agents() -> dict:
     return {a: f"{v['n_fixtures']} fixtures ok" for a, v in out.items()}
 
 
+def _collect(name: str, conn) -> list:
+    """Import a collector at execution time so an optional registry dependency cannot block the scheduler manifest."""
+    from importlib import import_module
+    return import_module(f"collectors.{name}").collect(conn)
+
+
 def _feedgas_model(conn) -> list:
     """Module A (LNG feedgas p10/p50/p90): a model run, not a collector. It reads only the EIA monthly exports stored by eia_ng_flows (above) and is skipped, with the reason, when they are absent."""
     import lng_feedgas
@@ -46,6 +52,8 @@ def jobs(conn) -> list:
     now = datetime.now(timezone.utc)
     out = [("cpc_heating", lambda: cpc_degree_days.collect(conn, "Heating", now.year)),
            ("cpc_cooling", lambda: cpc_degree_days.collect(conn, "Cooling", now.year)),
+           ("cpc_heating_prev_year", lambda: cpc_degree_days.collect(conn, "Heating", now.year - 1)),
+           ("cpc_cooling_prev_year", lambda: cpc_degree_days.collect(conn, "Cooling", now.year - 1)),
            ("eia_storage", lambda: eia_storage.collect(conn)),
            ("eia_prices", lambda: eia_prices.collect(conn)),
            ("eia_ng_monthly", lambda: eia_ng_monthly.collect(conn)),
@@ -60,15 +68,15 @@ def jobs(conn) -> list:
            ("gfs_hdd", lambda: gfs_hdd.collect(conn)),
            ("ecmwf_hdd", lambda: ecmwf_hdd.collect(conn)),
            ("eia_ng_flows", lambda: eia_ng_flows.collect(conn)),
-           ("hh_forward_yahoo", lambda: hh_forward_yahoo.collect(conn)),
-           ("ttf_forward_yahoo", lambda: ttf_forward_yahoo.collect(conn)),
            ("metar_ambient", lambda: metar_ambient.collect(conn)),
+           ("ngl_purity_free", lambda: _collect("ngl_purity_free", conn)),
+           ("gas_basis_and_jkm_free", lambda: _collect("gas_basis_and_jkm_free", conn)),
+           ("ebb_pipeline_flows", lambda: _collect("ebb_pipeline_flows", conn)),
+           ("maritime_chokepoints_free", lambda: _collect("maritime_chokepoints_free", conn)),
            ("lng_feedgas_model", lambda: _feedgas_model(conn)),
-           ("selfheal_demo", selector_agents)]
-    if now.month == 1:  # year-end observations and late-December revisions live in the prior-year file
-        out += [("cpc_heating_prev_year", lambda: cpc_degree_days.collect(conn, "Heating", now.year - 1)),
-                ("cpc_cooling_prev_year", lambda: cpc_degree_days.collect(conn, "Cooling", now.year - 1))]
+            ("selfheal_demo", selector_agents)]
     return out
+
 
 
 def names() -> list:

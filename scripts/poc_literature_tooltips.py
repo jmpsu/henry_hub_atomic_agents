@@ -2,9 +2,9 @@
 """Proof of concept, end to end and local: study-paper literature graph -> grounded tooltips for live pricing values.
 
 Stages (all idempotent; nothing here writes henry_hub_pit.db, the live markets DB is opened read-only by the engine):
-  ingest     PDFs in --pdf-dir -> runtime/literature_kb.db (chunk, embed with nomic-embed-text via local Ollama, edges)
+  ingest     PDFs in --pdf-dir -> runtime/literature_kb.db (chunk, embed with BGE via Cloudflare Workers AI, edges)
   retrieval  10 concept queries with a pre-registered gold document each -> doc-level hit@1/3/5 (weak sanity check, not a benchmark)
-  generate   for 5 tooltip subjects, three conditions with the same local model (qwen3:4b), temperature 0:
+  generate   for 5 tooltip subjects, three conditions with the same Workers AI model (DeepSeek V4.1 Flash), temperature 0:
                A  facts only (no literature)            B  facts + top-3 paper chunks            C  facts + top-2 chunks + their next chunk (graph step)
              Every number in FACTS is computed by code from the live engine payload; the model only writes the explanation.
 Checks per tooltip (recorded raw; a production path would reject on any failure):
@@ -276,7 +276,7 @@ def main() -> int:
     a = ap.parse_args()
     st = llmmod.status()
     if not st["ok"]:
-        print("Ollama not ready:", st)
+        print("Cloudflare Workers AI not ready:", st)
         return 2
     Path(a.lit_db).parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(a.lit_db)

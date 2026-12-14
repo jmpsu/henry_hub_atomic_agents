@@ -4,9 +4,20 @@ set -euo pipefail
 WORKER_DIR="${1:?Usage: deploy_worker.sh <extracted_worker_dir> [state_dir]}"
 STATE_DIR="${2:-/opt/quant-hub/shared/state}"
 
-[[ -f "$WORKER_DIR/worker.js" && -f "$WORKER_DIR/wrangler.toml" ]] || {
+if [[ -f "$WORKER_DIR/deploy/cloudflare_worker.js" && -f "$WORKER_DIR/deploy/wrangler.toml" ]]; then
+  WORKER_CFG_REL="deploy/wrangler.toml"
+elif [[ -f "$WORKER_DIR/worker.js" && -f "$WORKER_DIR/wrangler.toml" ]]; then
+  WORKER_CFG_REL="wrangler.toml"
+else
   echo "Invalid worker artifact dir: $WORKER_DIR" >&2; exit 1;
-}
+fi
+
+WORKER_NAME="$(python3 - "$WORKER_DIR/$WORKER_CFG_REL" <<'PY'
+import re, sys
+match = re.search(r'(?m)^name\s*=\s*"([^"]+)"', open(sys.argv[1], encoding="utf-8").read())
+print(match.group(1) if match else "lng-alpha")
+PY
+)"
 
 if [[ -f /opt/quant-hub/shared/.env ]]; then
   set -a
@@ -24,7 +35,7 @@ fi
 
 mkdir -p "$STATE_DIR"
 
-PREV_WORKER_VER="$($WRANGLER deployments list --name quant-gateway --json 2>/dev/null | python3 -c '
+PREV_WORKER_VER="$($WRANGLER deployments list --name "$WORKER_NAME" --json 2>/dev/null | python3 -c '
 import json, sys
 try:
     deps = json.load(sys.stdin)
@@ -47,8 +58,8 @@ PY
 VER="${META_INFO%%|*}"
 COMMIT="${META_INFO##*|}"
 
-echo "Deploying Cloudflare Worker quant-gateway v$VER ($COMMIT)..."
-(cd "$WORKER_DIR" && $WRANGLER deploy --message "v${VER} commit ${COMMIT}")
+echo "Deploying Cloudflare Worker $WORKER_NAME v$VER ($COMMIT)..."
+(cd "$WORKER_DIR" && $WRANGLER deploy -c "$WORKER_CFG_REL" --message "v${VER} commit ${COMMIT}")
 
 echo "Verifying Worker deployment status..."
-$WRANGLER deployments status --name quant-gateway >/dev/null
+$WRANGLER deployments status --name "$WORKER_NAME" >/dev/null

@@ -1,4 +1,4 @@
-"""Live checks of the grounded chat against a running service and the real local model (V3, V4, V5, V6, N3, R2.x).
+"""Live checks of the grounded chat against a running service and Cloudflare Workers AI (V3, V4, V5, V6, N3, R2.x).
 Usage: python scripts/verify_chat_live.py http://127.0.0.1:8096"""
 import json
 import re

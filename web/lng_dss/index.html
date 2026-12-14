@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>LNG Supply-Side Economics | PIT Alpha DSS</title>
+  <link rel="stylesheet" href="/vendor/maplibre-gl.css">
+  <link rel="stylesheet" href="/static/styles.css?v=20261213l">
+</head>
+<body>
+  <a class="skip-link" href="#module-grid">Skip to modules</a>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">LNG</span>
+      <div>
+        <h1>Supply-Side Economics</h1>
+        <p>Point-in-time alpha decision support</p>
+      </div>
+    </div>
+    <div id="status-strip" class="status-strip" aria-live="polite"></div>
+    <div class="controls" aria-label="Dashboard filters">
+      <label>Contract
+        <select id="root-filter" aria-label="Contract root"></select>
+      </label>
+      <label>Season
+        <select id="season-filter" aria-label="Contract season"></select>
+      </label>
+      <button id="refresh" type="button" class="button">Refresh</button>
+      <button id="drawer-toggle" type="button" class="button button-quiet" aria-expanded="false" aria-controls="provenance-drawer">Provenance</button>
+    </div>
+  </header>
+
+  <main id="module-grid" class="module-grid">
+    <section class="module executive" data-module="1" aria-labelledby="m1-title">
+      <header class="module-header">
+        <div>
+          <p class="module-kicker">Module 1 · Value chain</p>
+          <h2 id="m1-title">End-to-End LNG Value-Chain &amp; Margin Leakage Flow</h2>
+        </div>
+        <span class="status-badge" data-status></span>
+      </header>
+      <div class="schematic-shell">
+        <svg id="waterfall" class="schematic" viewBox="0 0 1160 360" role="img" aria-label="Two-tier LNG value chain schematic"></svg>
+        <div id="margin-pills" class="margin-pills"></div>
+      </div>
+      <div class="executive-footer">
+        <div id="chain-table" class="chain-table"></div>
+        <p class="micro-note">Heat gauge: emerald positive netback, slate breakeven, coral compressed or unavailable. Values are observed PIT inputs; missing tariffs stay missing.</p>
+      </div>
+    </section>
+
+    <section class="module map-module" data-module="2" aria-labelledby="m2-title">
+      <header class="module-header">
+        <div>
+          <p class="module-kicker">Module 2 · Maritime</p>
+          <h2 id="m2-title">Interactive Maritime Route &amp; Floating Storage Triangle Map</h2>
+        </div>
+        <span class="status-badge" data-status></span>
+      </header>
+      <div class="map-shell">
+        <div id="flow-map" class="flow-map" role="application" aria-label="Interactive maritime route map"></div>
+        <div id="map-inspector" class="map-inspector" aria-live="polite"></div>
+      </div>
+      <div id="chokepoint-list" class="chokepoint-list"></div>
+      <p class="micro-note">Magenta nodes are pinned origins and chokepoints. Emerald destinations are draggable. White vectors are geodesic sea-lane approximations; drag recalculates voyage economics from observed vessel, bunker, canal and BOG inputs.</p>
+    </section>
+
+    <section class="module swimlane-module" data-module="3" aria-labelledby="m3-title">
+      <header class="module-header">
+        <div>
+          <p class="module-kicker">Module 3 · Physical flow</p>
+          <h2 id="m3-title">Multi-Terminal Cargo Loading, Outage &amp; Diversion Swimlane Timeline</h2>
+        </div>
+        <span class="status-badge" data-status></span>
+      </header>
+      <div class="swimlane-shell">
+        <svg id="swimlane" class="swimlane" viewBox="0 0 1100 430" role="img" aria-label="Terminal and carrier swimlane timeline"></svg>
+      </div>
+      <div id="swimlane-note" class="notice"></div>
+    </section>
+
+    <section class="module matrix-module" data-module="4" aria-labelledby="m4-title">
+      <header class="module-header">
+        <div>
+          <p class="module-kicker">Module 4 · Basin stack</p>
+          <h2 id="m4-title">Basin Supply-Stack &amp; Arbitrage Warning Matrix</h2>
+        </div>
+        <span class="status-badge" data-status></span>
+      </header>
+      <div class="matrix-shell">
+        <div id="matrix-table" class="matrix-table" role="grid" aria-label="Basin supply stack matrix"></div>
+        <div id="curve-chart" class="curve-chart" aria-label="Forward curve"></div>
+      </div>
+      <div id="matrix-warning" class="matrix-warning" role="status"></div>
+    </section>
+
+    <section class="module telemetry-module" data-module="5" aria-labelledby="m5-title">
+      <header class="module-header">
+        <div>
+          <p class="module-kicker">Module 5 · Telemetry</p>
+          <h2 id="m5-title">High-Density Telemetry &amp; Feedgas Micro-Bar Heatmap</h2>
+        </div>
+        <div class="module-tools">
+          <label>Resolution
+            <select id="telemetry-resolution" aria-label="Sampling resolution">
+              <option value="raw">Raw</option>
+              <option value="1m">1 minute</option>
+              <option value="5m">5 minutes</option>
+              <option value="15m">15 minutes</option>
+              <option value="1h">1 hour</option>
+            </select>
+          </label>
+          <label>Latency
+            <select id="telemetry-latency" aria-label="Latency filter">
+              <option value="all">All</option>
+              <option value="900">≤ 15m</option>
+              <option value="3600">≤ 1h</option>
+              <option value="86400">≤ 1d</option>
+            </select>
+          </label>
+          <span class="status-badge" data-status></span>
+        </div>
+      </header>
+      <div class="mirror-axis" aria-hidden="true"></div>
+      <canvas id="telemetry-canvas" class="telemetry-canvas" width="1200" height="180" role="img" aria-label="Canvas-batched PIT observation micro-ticks"></canvas>
+      <div id="telemetry-heatmap" class="telemetry-heatmap" role="list" aria-label="49 telemetry variables"></div>
+      <div class="mirror-axis mirror-axis-bottom" aria-hidden="true"></div>
+      <footer class="telemetry-footer">
+        <span id="event-count">0 Physical Events Currently Loaded</span>
+        <span id="telemetry-detail" class="telemetry-detail">Select a telemetry variable for PIT detail.</span>
+      </footer>
+    </section>
+
+    <section class="module dag-module" data-module="6" aria-labelledby="m6-title">
+      <header class="module-header">
+        <div>
+          <p class="module-kicker">Module 6 · Lineage</p>
+          <h2 id="m6-title">Point-in-Time (PIT) Cargo Flow &amp; Revision Lineage DAG</h2>
+        </div>
+        <span class="status-badge" data-status></span>
+      </header>
+      <div class="dag-shell">
+        <div id="dag-legend" class="dag-legend"></div>
+        <svg id="dag" class="dag" viewBox="0 0 1100 470" role="img" aria-label="Point in time lineage directed acyclic graph"></svg>
+      </div>
+      <div class="dag-lower">
+        <div id="attribution-table" class="attribution-table"></div>
+        <ol id="revision-timeline" class="revision-timeline"></ol>
+      </div>
+    </section>
+
+    <section class="module anomaly-module" data-module="7" aria-labelledby="m7-title">
+      <header class="module-header">
+        <div>
+          <p class="module-kicker">Module 7 · Anomaly</p>
+          <h2 id="m7-title">Interactive Anomaly Callout &amp; JSON Provenance Inspector</h2>
+        </div>
+        <span class="status-badge" data-status></span>
+      </header>
+      <div class="anomaly-layout">
+        <div class="anomaly-canvas" id="anomaly-canvas">
+          <div id="anomaly-pills" class="filter-pills" role="group" aria-label="Anomaly filters"></div>
+          <div id="archetype-chips" class="archetype-chips" role="group" aria-label="Inference tooltip archetypes">
+            <button class="archetype-chip tooltip-target" data-metric="terminal_utilization" data-archetype="A" type="button">A · Physical Bottleneck</button>
+            <button class="archetype-chip tooltip-target" data-metric="LNG" data-archetype="B" type="button">B · Marginal Cost</button>
+            <button class="archetype-chip tooltip-target" data-metric="WAH" data-archetype="C" type="button">C · Upstream Elasticity</button>
+            <button class="archetype-chip tooltip-target" data-metric="JKM" data-archetype="D" type="button">D · Maritime Contango</button>
+            <button class="archetype-chip tooltip-target" data-metric="revision_vintage" data-archetype="E" type="button">E · PIT Revision</button>
+          </div>
+          <svg id="sparkline" class="sparkline" viewBox="0 0 700 150" role="img" aria-label="Amber anomaly sparkline"></svg>
+          <div id="anomaly-scatter" class="anomaly-scatter" role="img" aria-label="Micro scatter matrix"></div>
+          <div id="anomaly-callout" class="anomaly-callout" hidden></div>
+        </div>
+        <aside class="inspector" id="inspector" aria-label="Provenance inspector">
+          <div class="tabs" role="tablist">
+            <button type="button" class="tab active" role="tab" aria-selected="true" data-tab="details">EVENT DETAILS</button>
+            <button type="button" class="tab" role="tab" aria-selected="false" data-tab="history">PIT HISTORY</button>
+            <button type="button" class="tab" role="tab" aria-selected="false" data-tab="domain">DOMAIN &amp; RISK</button>
+          </div>
+          <pre id="inspector-body" class="json-body" tabindex="0">{}</pre>
+          <div id="inspector-history" class="history-body" hidden></div>
+          <div id="inspector-domain" class="domain-body" hidden></div>
+        </aside>
+      </div>
+    </section>
+
+    <section class="module risk-module" data-module="8" aria-labelledby="m8-title">
+      <header class="module-header">
+        <div>
+          <p class="module-kicker">Module 8 · Alpha risk</p>
+          <h2 id="m8-title">Quantitative Alpha Risk &amp; Tail-Probability Multi-Panel Grid</h2>
+        </div>
+        <span class="status-badge" data-status></span>
+      </header>
+      <div class="risk-grid">
+        <article class="risk-panel">
+          <h3>Cumulative Alpha Trajectory</h3>
+          <svg id="alpha-trajectory" viewBox="0 0 560 230" role="img" aria-label="Cumulative alpha trajectory"></svg>
+        </article>
+        <article class="risk-panel">
+          <h3>Alpha Trigger &amp; Exit Ledger</h3>
+          <ol id="alpha-ledger" class="alpha-ledger"></ol>
+        </article>
+        <article class="risk-panel risk-panel-wide">
+          <h3>Tail Probability Ridge</h3>
+          <svg id="tail-ridge" viewBox="0 0 900 240" role="img" aria-label="Tail probability ridge density"></svg>
+          <div id="risk-kpis" class="risk-kpis"></div>
+        </article>
+        <article class="risk-panel">
+          <h3>Handoff Chord</h3>
+          <svg id="chord" viewBox="0 0 420 300" role="img" aria-label="Handoff chord diagram"></svg>
+        </article>
+        <article class="risk-panel">
+          <h3>5D Strategy Lattice</h3>
+          <svg id="lattice" viewBox="0 0 420 300" role="img" aria-label="Five dimensional strategy lattice"></svg>
+          <p class="panel-caption">32 VERTICES · 80 EDGES · 115° ROTATION</p>
+        </article>
+        <article class="risk-panel">
+          <h3>Force-Directed Relationship Graph</h3>
+          <svg id="force-graph" viewBox="0 0 460 300" role="img" aria-label="Force directed relationship graph"></svg>
+          <div id="force-probs" class="force-probs"></div>
+        </article>
+        <article class="risk-panel risk-panel-wide">
+          <h3>Observable Directional Hallucination Barometer</h3>
+          <div id="hallucination-barometer" class="barometer" aria-live="polite"></div>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <section id="source-registry" class="source-registry" aria-labelledby="source-registry-title">
+    <header class="source-registry-head">
+      <div>
+        <p class="module-kicker">Section 1 · Source audit</p>
+        <h2 id="source-registry-title">Source Availability &amp; PIT Constraints</h2>
+      </div>
+      <div id="source-registry-summary" class="source-registry-summary" aria-live="polite"></div>
+    </header>
+    <div class="source-table-wrap">
+      <table id="source-registry-table" class="source-table">
+        <thead><tr><th>Input</th><th>Required source</th><th>Observations</th><th>Raw artifacts</th><th>Last observed</th><th>Constraints</th><th>Status</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <p class="micro-note">Every required input is listed. PARTIAL means at least one field was unavailable from a free source; ACCESS_CONSTRAINT means no observation was available. The explicit constraint stays visible and no value is synthesized.</p>
+  </section>
+
+  <div id="tooltip" class="tooltip" role="tooltip" hidden></div>
+
+  <aside id="provenance-drawer" class="provenance-drawer" aria-label="Persistent provenance citation drawer" aria-hidden="true">
+    <header>
+      <div>
+        <p class="module-kicker">Provenance</p>
+        <h2>Citation Drawer</h2>
+      </div>
+      <button id="drawer-close" type="button" class="button button-quiet" aria-label="Close provenance drawer">Close</button>
+    </header>
+    <div id="drawer-body" class="drawer-body"></div>
+  </aside>
+
+  <script src="/vendor/maplibre-gl.js" defer></script>
+  <script src="/static/app.js?v=20261213l" defer></script>
+</body>
+</html>

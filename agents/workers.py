@@ -1,19 +1,19 @@
-"""The research agents. Each one has a narrow job, uses the local Ollama layer only where language understanding is needed
+"""The research agents. Each one has a narrow job, uses Cloudflare Workers AI only where language understanding is needed
 (with a deterministic fallback when the model is unavailable or its answer fails validation), talks to the others through
 the message bus, and reads/writes the shared knowledge library.
 
-  DiagnosticsAgent    collector_runs failures -> Ollama classifies the error (regex fallback) -> 'incident' message + finding
-  DataQualityAgent    deterministic PIT checks (stale series, unexpected revisions, duplicate vintages) -> Ollama investigates
+  DiagnosticsAgent    collector_runs failures -> Workers AI classifies the error (regex fallback) -> 'incident' message + finding
+  DataQualityAgent    deterministic PIT checks (stale series, unexpected revisions, duplicate vintages) -> Workers AI investigates
                       the likely cause from the collector record (rule fallback) -> 'data_quality' message + finding + owner alert
   RepairAgent         consumes 'incident' messages -> bounded self-healing assistance: selector agents get a dry-run repair
                       proposal validated on preserved fixtures (selfheal_pipeline.repair, never merged here); parser-based
                       collectors get a structured repair suggestion. Never edits code, never opens or merges a PR by itself.
-  NoticeAnalystAgent  new pipeline notices (source documents) -> source-labelled event type + Ollama structured extraction
+  NoticeAnalystAgent  new pipeline notices (source documents) -> source-labelled event type + Workers AI structured extraction
                       (severity, location, summary; rule fallback) -> notice_extractions -> 'pipeline_event' messages
-  AnomalyAgent        deterministic z-scores on PIT series -> retrieves related knowledge -> Ollama interpretation ->
+  AnomalyAgent        deterministic z-scores on PIT series -> retrieves related knowledge -> Workers AI interpretation ->
                       'anomaly' message + finding (all numbers from the database)
   SynthesisAgent      consumes pipeline_event / anomaly / data_quality messages and earlier findings + structured PIT
-                      observations -> semantic retrieval across domains -> Ollama picks ONE relationship from a catalogue of
+                      observations -> semantic retrieval across domains -> Workers AI picks ONE relationship from a catalogue of
                       cross-domain relationships the platform can measure, with direction, horizon, rationale, contradictory
                       evidence and confidence -> deterministic checks (cited evidence exists, numbers grounded, direction agrees
                       with the observations) -> Section 5.4 hypothesis finding -> PIT walk-forward evaluation when a
@@ -36,7 +36,7 @@ from pathlib import Path
 import kb_ingest
 import markets_engine as me
 from agents import memory, quant_risk, retrieval_hub
-from agents.llm import LLM, REASONING_MODEL, numbers_grounded, status as llm_status
+from agents.llm import CODER_MODEL, LLM, REASONING_MODEL, numbers_grounded, status as llm_status
 
 ROOT = Path(__file__).resolve().parent.parent
 DOMAINS = ["natural_gas", "ngl", "lng", "electricity", "weather", "pipelines", "storage", "production", "crude_oil", "coal", "carbon"]
@@ -409,7 +409,7 @@ class NoticeAnalystAgent:
 
     VERSION = 3   # bump when the prompt/rubric changes: older extractions are redone
 
-    def __init__(self, per_run: int = 25):
+    def __init__(self, per_run: int = 150):
         self.per_run = per_run
 
     def run(self, conn, llm: LLM, as_of: str, collection=None) -> dict:
@@ -456,7 +456,7 @@ class NoticeAnalystAgent:
             conn.execute("INSERT OR REPLACE INTO notice_extractions(document_id,pipeline,event_type,severity,location,summary,posted,model,extracted_at,"
                          "grounded,version,checks) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                          (did, pipe, res["event_type"], res["severity"], res["location"][:120], res["summary"][:300], posted,
-                          REASONING_MODEL if source == "model" else "rules_v1", memory.now(), int(grounded), self.VERSION, "; ".join(checks)))
+                           CODER_MODEL if source == "model" else "rules_v1", memory.now(), int(grounded), self.VERSION, "; ".join(checks)))
             n += 1
             already = conn.execute("SELECT 1 FROM agent_messages WHERE topic='pipeline_event' AND ref=?", (did,)).fetchone()
             if (res["event_type"] == "force_majeure" or res["severity"] == "high") and not already:
@@ -527,7 +527,7 @@ class AnomalyAgent:
             ids = [i for i in res["evidence_ids"] if i in {h["id"] for h in hits}]
             bad = numbers_grounded(res["interpretation"], fact + ctx)
             if llm.last_source != "model":
-                text = "(no model interpretation: local model unavailable; deterministic fact only)"
+                text = "(no model interpretation: Cloudflare Workers AI unavailable; deterministic fact only)"
             else:
                 text = res["interpretation"] if not bad else "(model interpretation withheld: it contained numbers not present in the evidence)"
             body = f"{fact} Interpretation (model hypothesis, not an observation): {text}"
@@ -939,7 +939,7 @@ class SynthesisAgent:
 
 
 # ----------------------------------------------------------------------------- orchestration
-def run_all(db_path: str, collection=None, as_of: str | None = None, llm_factory=None, notice_limit: int = 25, run_backtests: bool = True,
+def run_all(db_path: str, collection=None, as_of: str | None = None, llm_factory=None, notice_limit: int = 150, run_backtests: bool = True,
             only: list | None = None) -> dict:
     as_of = me.pit_cutoff(as_of)
     conn = sqlite3.connect(db_path, timeout=60)
@@ -949,7 +949,7 @@ def run_all(db_path: str, collection=None, as_of: str | None = None, llm_factory
     hub = retrieval_hub.RetrievalHub(storage_dir=os.environ.get("HH_RETRIEVAL_DIR")) if llm_factory is None else None
     plan = [DiagnosticsAgent(), DataQualityAgent(), RepairAgent(), NoticeAnalystAgent(notice_limit), AnomalyAgent(), SynthesisAgent(run_backtests, hub=hub),
             QuantRiskAgent()]
-    report = {"as_of": as_of, "ollama": st, "agents": {}}
+    report = {"as_of": as_of, "cloudflare_ai": st, "agents": {}}
     try:
         report["embeddings_backfilled"] = memory.backfill_embeddings(conn, mk("memory"), collection)
     except Exception as e:  # noqa: BLE001
@@ -980,7 +980,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--as-of")
     ap.add_argument("--only", nargs="*")
-    ap.add_argument("--notice-limit", type=int, default=25)
+    ap.add_argument("--notice-limit", type=int, default=150)
     ap.add_argument("--no-backtests", action="store_true")
     a = ap.parse_args(argv)
     db = os.environ.get("DB_PATH") or str(ROOT / "henry_hub_pit.db")

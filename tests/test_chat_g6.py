@@ -39,7 +39,7 @@ def emb(text: str):
 
 @pytest.fixture(autouse=True)
 def toy_thresholds(monkeypatch):
-    """The toy hashed bag-of-words embedder scores lower than nomic-embed-text; the production thresholds (0.50 / 0.60) are kept in chat_service and used live."""
+    """The toy hashed bag-of-words embedder scores lower than BGE embeddings; the production thresholds (0.50 / 0.60) are kept in chat_service and used live."""
     monkeypatch.setattr(cs, "MIN_NODE_SIM", 0.25)
     monkeypatch.setattr(cs, "MIN_DOC_SIM", 0.25)
 
@@ -228,7 +228,7 @@ def test_v4_pending_feed_is_stated_as_pending_and_a_guessed_number_is_withheld(s
 
 def test_model_failure_falls_back_to_the_deterministic_answer(stores):
     def boom(p):
-        raise ConnectionError("ollama down")
+        raise ConnectionError("Cloudflare Workers AI down")
         yield
     _, f, _ = run(stores, "Why is Freeport flow unverified?", stream=boom)
     assert f["verdict"].startswith("model unavailable") and f["answer"] == f["baseline_answer"] and "collector pending" in f["answer"]
