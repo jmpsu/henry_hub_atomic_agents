@@ -34,8 +34,8 @@ def fetch(url):
     with httpx.Client(timeout=60, follow_redirects=True, headers=HEADERS) as client:
         try:
             client.get("https://www.rggi.org/")
-        except httpx.HTTPError:
-            pass
+        except httpx.HTTPError as error:
+            sys.stderr.write(f"RGGI warm-up request failed: {error}\n")
         r = client.get(url, headers={"Referer": "https://www.rggi.org/"})
     return r.status_code, r.content, r.headers.get("content-type", "")
 

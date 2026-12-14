@@ -55,7 +55,7 @@ def test_migration_runner_applies_and_checks_audit_fix(tmp_path):
     c = sqlite3.connect(db)
     try:
         versions = {r[0] for r in c.execute("SELECT version FROM schema_migrations")}
-        assert versions == {"0001", "0002", "0003", "0004", "0005", "0006", "0007"}
+        assert versions == {"0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008"}
         assert c.execute("SELECT COUNT(*) FROM chat_log").fetchone()[0] == 0
     finally:
         c.close()

@@ -211,7 +211,7 @@ def main() -> int:
             shot("document.getElementById('chatbar')", a.chat_shot)
         check("cite-to-highlight: clicking a cited node selects it in the knowledge library (R3.4)", bool(c.js("(() => { const b = document.querySelector('#chat-nodes .chat-node-btn'); b.click(); return true; })()")) and wait_js("document.querySelectorAll('.kg-node.sel').length === 1 && document.getElementById('kg-detail').textContent.length > 40", 8))
         c.js("(() => { const r = document.querySelector('.fund-card'); r.click(); return 1; })()")
-        check("click-to-ask: the pinned tooltip offers 'Ask Ollama about this' (R3.3)", wait_js("!!document.querySelector('#ngl-tip .tip-ask')", 4))
+        check("click-to-ask: the pinned tooltip offers 'Ask DeepSeek about this' (R3.3)", wait_js("!!document.querySelector('#ngl-tip .tip-ask')", 4))
         c.js("(() => { document.querySelector('#ngl-tip .tip-ask').click(); return 1; })()")
         check("click-to-ask pre-loads the metric context into the chat (facts carry the lineage)", wait_js("/Explain/.test(document.getElementById('chat-q').value)", 4) and wait_js("/Metric under discussion|payload hash/.test(document.getElementById('chat-facts').textContent)", 60))
         wait_js("/first event/.test(document.getElementById('chat-meta').textContent)", 180)
@@ -265,7 +265,7 @@ def main() -> int:
         c.js("(() => { document.querySelector('#drill .drill-back').click(); return 1; })()")
         check("the Back button steps up one level", wait_js("document.querySelectorAll('#drill .drill-crumbs .crumb').length === 1", 5))
         c.js("(() => { document.querySelector('#drill .drill-ask').click(); return 1; })()")
-        check("the drill-down panel also offers 'Ask Ollama about this' (the click on a number no longer pins a tooltip)", wait_js("/Explain/.test(document.getElementById('chat-q').value)", 5))
+        check("the drill-down panel also offers 'Ask DeepSeek about this' (the click on a number no longer pins a tooltip)", wait_js("/Explain/.test(document.getElementById('chat-q').value)", 5))
         c.js("(() => { document.querySelector('#drill .drill-close').click(); return 1; })()")
         # a pending number is withheld, with the exact missing collector
         c.js("(() => { document.querySelector('[data-dd=frac_spread]').click(); return 1; })()")

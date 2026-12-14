@@ -61,9 +61,9 @@ def test_cpu_simulation_is_deterministic_for_a_fixed_seed():
 def test_observed_inputs_are_pit_gated_and_require_lineage():
     months = lg._month_sequence(CUT)
     fresh = {"value": 80.0, "available_timestamp": "2026-11-19T00:00:00Z", "published_timestamp": "2026-11-18T00:00:00Z",
-             "source_id": "yahoo_finance_nymex", "series_id": "TTFZ26.NYM", "quality_status": "delayed_quote_unverified"}
+             "source_id": "cme_reference", "series_id": "TTFZ26.NYM", "quality_status": "requirement_benchmark"}
     late = {"value": 9.0, "available_timestamp": "2026-11-21T00:00:00Z", "published_timestamp": "2026-11-20T00:00:00Z",
-            "source_id": "yahoo_finance_nymex"}
+            "source_id": "cme_reference"}
     payload = lg.build(hh_points=[{"delivery_month": months[0], "value": 3.0, "available_timestamp": None,
                                    "published_timestamp": "2026-11-19T00:00:00Z"},
                                   {"delivery_month": months[1], "value": 99.0, "available_timestamp": late["available_timestamp"],
@@ -98,9 +98,9 @@ def test_quote_eligibility_applies_series_specific_freshness():
 def test_ttf_native_currency_and_fx_source_are_exposed():
     months = lg._month_sequence(CUT)
     ttf = {"value": 80.0, "available_timestamp": "2026-11-19T00:00:00Z", "published_timestamp": "2026-11-18T00:00:00Z",
-           "source_id": "yahoo_finance_nymex"}
+           "source_id": "cme_reference"}
     fx = {"value": 1.1, "available_timestamp": "2026-11-19T00:00:00Z", "published_timestamp": "2026-11-18T00:00:00Z",
-          "source_id": "yahoo_finance_nymex"}
+          "source_id": "cme_reference"}
     payload = lg.build(ttf_by_month={months[0]: ttf}, fx_row=fx, cutoff=CUT, scenarios=256)
     conversion = payload["inputs"]["ttf_conversion"]
     assert conversion["native_unit"] == "EUR/MWh" and conversion["output_unit"] == "USD/MMBtu"
@@ -231,8 +231,8 @@ def test_market_state_exposes_global_lng_without_replacing_legacy_curve(monkeypa
     init_db.migrate(db)
     conn = sqlite3.connect(db)
     ingest.record_observation(conn, agent_id="Agent_HH_M1", target_timestamp="2026-11-20T00:00:00Z", available_timestamp="2026-11-20T09:00:00Z",
-                               value=3.0, source_id="yahoo_finance_nymex", unit="USD/MMBtu", series_id="NGZ26.NYM (2026-12)",
-                               quality_status="delayed_quote_unverified", published_timestamp="2026-11-20T08:00:00Z")
+                               value=3.0, source_id="cme_reference", unit="USD/MMBtu", series_id="NGZ26.NYM (2026-12)",
+                               quality_status="requirement_benchmark", published_timestamp="2026-11-20T08:00:00Z")
     conn.commit()
     conn.close()
     state = me.build_state(db, as_of="2026-11-20T12:00:00Z")
@@ -243,7 +243,7 @@ def test_market_state_exposes_global_lng_without_replacing_legacy_curve(monkeypa
     assert global_curve["status"] == "observed_anchored_and_modeled"
     assert global_curve["provenance"] == "mixed_measured_and_modeled"
     assert "hh_forward:2026-12" in global_curve["inputs"]["eligibility"]["accepted"]
-    assert global_curve["calculations"]["hh_forward"]["values"][0]["lineage"][0]["source_id"] == "yahoo_finance_nymex"
+    assert global_curve["calculations"]["hh_forward"]["values"][0]["lineage"][0]["source_id"] == "cme_reference"
     assert global_curve["calculations"]["hh_forward"]["values"][0]["lineage"][0]["agent_id"] == "Agent_HH_M1"
     for item in global_curve["calculations"].values():
         assert len(item["values"]) == 24
@@ -280,14 +280,14 @@ def test_calibration_reads_only_pit_measured_rows():
                                available_timestamp="2026-11-18T21:00:00Z", value=3.1, source_id="eia_dnav_ng",
                                unit="USD/MMBtu", quality_status="historical_only_source_discontinued_2024-04")
     ingest.record_observation(conn, agent_id="Agent_HH_M1", target_timestamp="2026-11-19T00:00:00Z",
-                               available_timestamp="2026-11-20T01:00:00Z", value=9.0, source_id="yahoo_finance_nymex",
-                               unit="USD/MMBtu", quality_status="delayed_quote_unverified")
+                               available_timestamp="2026-11-20T01:00:00Z", value=9.0, source_id="cme_reference",
+                               unit="USD/MMBtu", quality_status="requirement_benchmark")
     ingest.record_observation(conn, agent_id="Agent_HH_M1", target_timestamp="2026-11-19T00:00:00Z",
                                available_timestamp="2026-11-19T21:00:00Z", value=3.2, source_id="eia_dnav_ng",
                                unit="USD/MMBtu", quality_status="historical_only_source_discontinued_2024-04")
     ingest.record_observation(conn, agent_id="Agent_TTF_2026_12", target_timestamp="2026-11-19T00:00:00Z",
-                               available_timestamp="2026-11-20T01:57:10Z", value=84.45, source_id="yahoo_finance_nymex",
-                               unit="EUR/MWh", quality_status="delayed_quote_unverified")
+                               available_timestamp="2026-11-20T01:57:10Z", value=84.45, source_id="cme_reference",
+                               unit="EUR/MWh", quality_status="requirement_benchmark")
     conn.commit()
     rows = cal._read_series(conn, "Agent_HH_M1", CUT)
     ttf_rows = cal._read_ttf_series(conn, CUT, lg._month_sequence(CUT))

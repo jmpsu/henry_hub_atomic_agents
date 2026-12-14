@@ -90,7 +90,7 @@ fi
 
 section "5. ROOT VERSUS LIVE APPLICATION SOURCE"
 if [ -d "$ROOT" ]; then
-  run_sh "Python source declarations and critical logic" "grep -RInE '^(class |def |async def )|FastAPI\\(|@app\\.|@router\\.|sqlite3\\.connect|create_engine|ollama|nomic|chromadb|as_of_timestamp|available_timestamp|target_timestamp' '$ROOT' --include='*.py' --exclude-dir=.venv --exclude-dir=.git --exclude-dir=node_modules --exclude-dir=__pycache__ 2>/dev/null | head -n 1200"
+  run_sh "Python source declarations and critical logic" "grep -RInE '^(class |def |async def )|FastAPI\\(|@app\\.|@router\\.|sqlite3\\.connect|create_engine|cloudflare_ai|chromadb|as_of_timestamp|available_timestamp|target_timestamp' '$ROOT' --include='*.py' --exclude-dir=.venv --exclude-dir=.git --exclude-dir=node_modules --exclude-dir=__pycache__ 2>/dev/null | head -n 1200"
   run_sh "Root/live source difference" "if [ -d '$ROOT' ] && [ -d '$LIVE' ]; then diff -qr --exclude='__pycache__' --exclude='*.pyc' '$ROOT' '$LIVE' 2>/dev/null | head -n 500; else echo 'Root or live directory missing'; fi"
 fi
 
@@ -120,29 +120,13 @@ else
   echo "Project-local Wrangler not found: $WRANGLER"
 fi
 
-section "8. OLLAMA RUNTIME"
-run ollama --version
-run systemctl status ollama --no-pager
-run pgrep -a ollama
-if have curl; then
-  subsection "Ollama HTTP tags endpoint"
-  curl --silent --show-error --max-time 8 http://127.0.0.1:11434/api/tags 2>&1 | redact
-  printf '\n'
-fi
-run ollama list
-if have curl; then
-  subsection "Ollama model metadata (qwen3:4b and nomic-embed-text if installed)"
-  for model in qwen3:4b nomic-embed-text; do
-    printf '\nModel: %s\n' "$model"
-    curl --silent --show-error --max-time 10 -H 'Content-Type: application/json' \
-      -d "{\"name\":\"$model\"}" http://127.0.0.1:11434/api/show 2>&1 | redact
-    printf '\n'
-  done
-fi
+section "8. CLOUDFLARE WORKERS AI RUNTIME"
+run_sh "Workers AI configuration status" "cd '$ROOT' && PYTHONPATH='$ROOT' '$ROOT/.venv/bin/python' -c 'from agents import llm; import json; print(json.dumps(llm.status(), sort_keys=True))'"
+run_sh "Local inference daemons (must be empty)" "pgrep -a llama-server || true"
 
 section "9. RUNNING APPLICATION PROCESSES"
-run_sh "Relevant application processes" "ps -eo pid,ppid,user,comm,%cpu,%mem,rss,vsz,etime,args --sort=-%mem | grep -Ei 'uvicorn|fastapi|quant_hub|henry_hub|ollama|cloudflared|python' | grep -v grep"
-run_sh "Process working directories and executable paths" "for p in \$(pgrep -f 'uvicorn|quant_hub|henry_hub|cloudflared|ollama' 2>/dev/null); do [ -r /proc/\$p/cmdline ] || continue; echo PID=\$p; printf 'cmdline='; tr '\\0' ' ' </proc/\$p/cmdline; echo; printf 'cwd='; readlink /proc/\$p/cwd; printf 'exe='; readlink /proc/\$p/exe; done"
+run_sh "Relevant application processes" "ps -eo pid,ppid,user,comm,%cpu,%mem,rss,vsz,etime,args --sort=-%mem | grep -Ei 'uvicorn|fastapi|quant_hub|henry_hub|cloudflared|python' | grep -v grep"
+run_sh "Process working directories and executable paths" "for p in \$(pgrep -f 'uvicorn|quant_hub|henry_hub|cloudflared' 2>/dev/null); do [ -r /proc/\$p/cmdline ] || continue; echo PID=\$p; printf 'cmdline='; tr '\\0' ' ' </proc/\$p/cmdline; echo; printf 'cwd='; readlink /proc/\$p/cwd; printf 'exe='; readlink /proc/\$p/exe; done"
 
 section "10. SYSTEMD SERVICES AND TIMERS"
 run systemctl --no-pager --type=service --state=running
@@ -151,8 +135,7 @@ run systemctl --user --no-pager --type=service --all
 run systemctl --user --no-pager --type=timer --all
 run systemctl status cloudflared --no-pager
 run systemctl --user status cloudflared --no-pager
-run systemctl status ollama --no-pager
-run systemctl --user status ollama --no-pager
+
 
 section "11. ENVIRONMENT CONFIGURATION, VALUES REDACTED"
 for f in "$ROOT/.env" "$ROOT/.env.local" "$LIVE/.env" "$HOME/.config/environment.d"; do
@@ -314,7 +297,7 @@ section "25. RESOURCE AND LOG HEALTH"
 run ps -eo pid,comm,%cpu,%mem,rss,vsz,etime --sort=-%mem
 run journalctl -p err -n 100 --no-pager
 run journalctl -u cloudflared -n 80 --no-pager
-run journalctl -u ollama -n 80 --no-pager
+run journalctl -u cloudflared -n 80 --no-pager
 run journalctl --user -p err -n 80 --no-pager
 
 section "26. ENDPOINT AND CONNECTION SUMMARY"

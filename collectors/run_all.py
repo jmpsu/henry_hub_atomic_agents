@@ -16,7 +16,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import notify  # noqa: E402
 from collectors import (cpc_degree_days, ecmwf_hdd, eia930_power_burn, eia_coal_rail, eia_coal_spot, eia_ng_monthly, eia_petroleum_spot, eia_prices, eia_storage,  # noqa: E402
-                        gfs_hdd, eia_ng_flows, hh_forward_yahoo, ttf_forward_yahoo, metar_ambient, kinder_morgan_notices, noaa_cpc_discussion, rggi_auctions, steo_production)
+                        gfs_hdd, eia_ng_flows, metar_ambient, kinder_morgan_notices, noaa_cpc_discussion, rggi_auctions, steo_production)
 
 
 def selector_agents() -> dict:
@@ -33,7 +33,10 @@ def selector_agents() -> dict:
     return {a: f"{v['n_fixtures']} fixtures ok" for a, v in out.items()}
 
 
-from collectors import ebb_pipeline_flows, gas_basis_and_jkm_free, maritime_chokepoints_free, ngl_purity_free
+def _collect(name: str, conn) -> list:
+    """Import a collector at execution time so an optional registry dependency cannot block the scheduler manifest."""
+    from importlib import import_module
+    return import_module(f"collectors.{name}").collect(conn)
 
 
 def _feedgas_model(conn) -> list:
@@ -65,13 +68,11 @@ def jobs(conn) -> list:
            ("gfs_hdd", lambda: gfs_hdd.collect(conn)),
            ("ecmwf_hdd", lambda: ecmwf_hdd.collect(conn)),
            ("eia_ng_flows", lambda: eia_ng_flows.collect(conn)),
-           ("hh_forward_yahoo", lambda: hh_forward_yahoo.collect(conn)),
-           ("ttf_forward_yahoo", lambda: ttf_forward_yahoo.collect(conn)),
            ("metar_ambient", lambda: metar_ambient.collect(conn)),
-           ("ngl_purity_free", lambda: ngl_purity_free.collect(conn)),
-           ("gas_basis_and_jkm_free", lambda: gas_basis_and_jkm_free.collect(conn)),
-           ("ebb_pipeline_flows", lambda: ebb_pipeline_flows.collect(conn)),
-           ("maritime_chokepoints_free", lambda: maritime_chokepoints_free.collect(conn)),
+           ("ngl_purity_free", lambda: _collect("ngl_purity_free", conn)),
+           ("gas_basis_and_jkm_free", lambda: _collect("gas_basis_and_jkm_free", conn)),
+           ("ebb_pipeline_flows", lambda: _collect("ebb_pipeline_flows", conn)),
+           ("maritime_chokepoints_free", lambda: _collect("maritime_chokepoints_free", conn)),
            ("lng_feedgas_model", lambda: _feedgas_model(conn)),
             ("selfheal_demo", selector_agents)]
     return out

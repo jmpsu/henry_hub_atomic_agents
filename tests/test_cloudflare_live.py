@@ -1,6 +1,6 @@
-"""Live integration with the local Ollama daemon (no mocks): the configured models are installed, embeddings are real vectors,
-schema-constrained extraction works on a real pipeline notice, and an agent run through the real layer logs model calls.
-These tests FAIL (they do not skip) when Ollama or a configured model is missing: the platform requires them."""
+"""Live integration with Cloudflare Workers AI (no mocks): the configured DeepSeek model is reachable, embeddings are
+real vectors, schema-constrained extraction works on a real pipeline notice, and an agent run through the real layer
+logs model calls. These tests FAIL (they do not skip) when credentials or the model are unavailable."""
 import os, sqlite3, sys, unittest
 from pathlib import Path
 
@@ -9,7 +9,7 @@ sys.path.insert(0, str(ROOT)); sys.path.insert(0, str(ROOT / "tests"))
 os.environ["NOTIFY"] = "0"
 import numpy as np
 import _scratch
-import init_db, kb_ingest
+import init_db
 from agents import llm as llm_mod, memory, workers
 
 NOTICE = ("TENNESSEE GAS PIPELINE COMPANY, L.L.C. (TGP) critical notice 405742. Type: CAPACITY CONSTRAINT; subtype: RESTRICTIONS. "
@@ -24,14 +24,19 @@ class Live(unittest.TestCase):
         d = _scratch.mkdtemp(); cls.db = os.path.join(d, "live.db"); init_db.migrate(cls.db)
         cls.conn = sqlite3.connect(cls.db); memory.ensure(cls.conn)
 
-    def test_models_installed(self):
-        self.assertTrue(self.st["daemon"], self.st); self.assertEqual(self.st["missing"], [], self.st)
+    def test_model_reachable(self):
+        self.assertTrue(self.st["ok"], self.st)
+        self.assertEqual(self.st["provider"], "cloudflare_workers_ai", self.st)
+        self.assertEqual(self.st["missing"], [], self.st)
+        self.assertEqual(self.st["model"], "@cf/deepseek-ai/deepseek-v4.1-flash-1017")
+        self.assertGreaterEqual(self.st["context_window"], 32768)
+        self.assertGreaterEqual(self.st["max_tokens"], 4096)
 
     def test_real_embedding(self):
         m = llm_mod.LLM(self.conn, "live_test")
         a, b, c = (np.asarray(m.embed(t)) for t in ("pipeline force majeure compressor outage", "compressor station outage on a gas pipeline",
                                                      "propane export demand at Mont Belvieu"))
-        self.assertGreaterEqual(len(a), 256)
+        self.assertGreaterEqual(len(a), 128)
         cos = lambda x, y: float(x @ y / np.linalg.norm(x) / np.linalg.norm(y))
         self.assertGreater(cos(a, b), cos(a, c))                                    # semantically closer text scores higher
 

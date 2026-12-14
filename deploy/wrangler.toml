@@ -1,0 +1,16 @@
+# Existing production Worker that owns the markets.joeysvault.app custom domain.
+name = "lng-alpha"
+main = "cloudflare_worker.js"
+compatibility_date = "2026-12-13"
+
+routes = [
+  { pattern = "markets.joeysvault.app", custom_domain = true }
+]
+
+[assets]
+directory = "../web/lng_dss"
+binding = "ASSETS"
+run_worker_first = ["/api/*", "/healthz", "/favicon.ico", "/static/*"]
+
+# LNG_ORIGIN is the public HTTPS origin of the Python DSS service.
+# Set it with: wrangler secret put LNG_ORIGIN

@@ -1,7 +1,7 @@
 """Calibrate and benchmark the integrated LNG model with memory-bounded CPU batches.
 
  Reads the point-in-time market database read-only and writes only runtime calibration artifacts. CPU batches use bounded multiprocessing; the optional
- GPU backend uses visible device 0 only so the existing Ollama process on GPU 1 is preserved. No production service, database row, or repository
+ GPU backend uses visible device 0 only so any unrelated accelerator workload on GPU 1 is preserved. No production service, database row, or repository
  configuration is modified.
 """
 from __future__ import annotations

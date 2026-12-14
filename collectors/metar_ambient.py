@@ -19,7 +19,7 @@ import httpx
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import ingest  # noqa: E402,F401
 from ingestion.validation.gatekeeper import check  # noqa: E402
-from collectors.hh_forward_yahoo import _archive_raw  # noqa: E402
+from collectors.raw_archive import archive_raw  # noqa: E402
 
 EXTRACTION_VERSION = "metar_ambient_v1"
 QUALITY = "official_observation_unrevised"
@@ -62,7 +62,7 @@ def collect(conn: sqlite3.Connection | None = None, raw_dir: str | None = None, 
     try:
         resp = client.get(url)
         resp.raise_for_status()
-        sha = _archive_raw(conn, rdir, resp.content, SOURCE_ID, url, resp.status_code, now_ts)
+        sha = archive_raw(conn, rdir, resp.content, SOURCE_ID, url, resp.status_code, now_ts)
         new = rejected = 0
         for icao, ts, key, value in parse(resp.json()):
             prefix, unit = MEASURES[key]

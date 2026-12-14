@@ -5,7 +5,6 @@ from bs4 import BeautifulSoup
 import ingest
 
 UA = "Mozilla/5.0 (compatible; HenryHubPIT/1.0)"
-YAHOO_NGL = {"Agent_NGL_MontBelvieu_Ethane": "C0=F", "Agent_NGL_MontBelvieu_NormalButane": "D0=F", "Agent_NGL_MontBelvieu_Isobutane": "E0=F", "Agent_NGL_MontBelvieu_NatGasoline": "7Q=F"}
 
 def collect(conn):
     now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -24,22 +23,6 @@ def collect(conn):
                         new_c = 1
                     break
         out.append({"agent": "Agent_NGL_Conway_Propane", "observations_new": new_c})
-        for aid, sym in YAHOO_NGL.items():
-            url = f"{os.environ['YAHOO_BASE']}{sym}?range=5d&interval=1d"
-            yr = client.get(url, timeout=15)
-            added = 0
-            if yr.status_code == 200:
-                res = ((yr.json().get("chart") or {}).get("result") or [])
-                if res:
-                    meta = res[0].get("meta") or {}
-                    p, ts = meta.get("regularMarketPrice"), meta.get("regularMarketTime")
-                    if p is not None and ts is not None:
-                        dt = datetime.fromtimestamp(int(ts), tz=timezone.utc).strftime("%Y-%m-%dT00:00:00Z")
-                        val = round(float(p)*100.0, 4) if float(p) < 10.0 else round(float(p), 4)
-                        h = ingest.archive_payload(conn, yr.content, "cme_ngl_delayed", url, 200, now, "application/json")
-                        if ingest.record_observation(conn, agent_id=aid, target_timestamp=dt, available_timestamp=now, published_timestamp=dt, value=val, source_id="cme_ngl_delayed", source_url=url, unit="cents/gal", geographic_scope="Mont Belvieu, TX", raw_payload_hash=h, quality_status="delayed_quote_unverified", provenance="measured"):
-                            added = 1
-            out.append({"agent": aid, "observations_new": added})
         sr = client.get(os.environ["STEO_URL"], timeout=30)
         if sr.status_code == 200:
             rows = list(csv.reader(io.StringIO(sr.content.decode("utf-8", errors="replace"))))
@@ -62,5 +45,5 @@ def collect(conn):
                                     out.append({"agent": aid, "source": "eia_steo_ngl", "observations_new": added})
                                     break
                                 except ValueError:
-                                    pass
+                                    continue
     return out
